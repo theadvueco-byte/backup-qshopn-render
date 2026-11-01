@@ -17,6 +17,7 @@ import com.synix.uwait_backend.repository.ShopRepository;
 import com.synix.uwait_backend.repository.SubscriptionRepository;
 import com.synix.uwait_backend.repository.UserRepository;
 import com.synix.uwait_backend.service.OwnerService;
+import com.synix.uwait_backend.service.FileStorageService;
 import com.synix.uwait_backend.service.ShopOnboardingService;
 import com.synix.uwait_backend.service.SubscriptionService;
 import lombok.RequiredArgsConstructor;
@@ -25,6 +26,7 @@ import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.*;
+import org.springframework.web.multipart.MultipartFile;
 
 import java.io.IOException;
 import java.util.HashMap;
@@ -43,6 +45,7 @@ public class OwnerController {
     private final ShopRepository shopRepo;
     private final PlanConfig planConfig;
     private final ShopOnboardingService service;
+    private final FileStorageService fileStorageService;
 
     @GetMapping("/earnings")
     public Map<String, Object> earnings(Authentication auth) {
@@ -76,6 +79,11 @@ public class OwnerController {
                     .publicCode(shop.getPublicCode())
                     .shopName(shop.getShopName())
                     .shopLogoUrl(shop.getLogoPath())
+                    .shopBannerUrl(shop.getHeaderBannerUrl())
+                    .offerBanners(shop.getBannerUrls())
+                    .shopOfferName(shop.getShopOfferName())
+                    .shopOfferPercent(shop.getShopOfferPercent())
+                    .offerActive(shop.getOfferActive())
                     .category(shop.getCategory())
                     .whatsappNumber(shop.getWhatsappNumber())
                     .shortBio(shop.getShortBio())
@@ -101,6 +109,80 @@ public class OwnerController {
         }).toList();
 
         return ResponseEntity.ok(responses);
+    }
+
+    private Shop getShopForAuth(Authentication auth) {
+        if (auth == null || auth.getName() == null) {
+            throw new RuntimeException("Unauthorized: Authentication is missing");
+        }
+        String email = auth.getName().trim();
+
+        // 1. Try finding user by email (case-insensitive)
+        User owner = userRepository.findByEmailIgnoreCase(email)
+                .or(() -> userRepository.findByEmail(email))
+                .orElse(null);
+
+        if (owner != null) {
+            List<Shop> shops = shopRepo.findAllByOwner(owner);
+            if (!shops.isEmpty()) {
+                return shops.get(0);
+            }
+        }
+
+        // 2. Fallback to direct owner email in shop
+        return shopRepo.findByOwner_Email(email)
+                .orElseThrow(() -> new RuntimeException("Shop not found for owner: " + email));
+    }
+
+    @PostMapping(value = "/shops/offer-banners", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    public ResponseEntity<?> addOfferBanner(
+            @RequestParam("file") MultipartFile file,
+            Authentication auth
+    ) {
+        Shop shop = getShopForAuth(auth);
+
+        List<String> banners = shop.getBannerUrls();
+        if (banners.size() >= 5) {
+            return ResponseEntity.badRequest().body(Map.of("message", "Maximum 5 offer banners allowed. Please delete one first."));
+        }
+
+        if (file.getSize() > 1024 * 1024) {
+            return ResponseEntity.badRequest().body(Map.of("message", "File exceeds 1MB limit. Please upload an image or animated GIF under 1MB."));
+        }
+
+        String bannerUrl = fileStorageService.store(file, "banners", shop.getPublicCode());
+        banners.add(bannerUrl);
+        shop.setBannerUrls(banners);
+        shopRepo.save(shop);
+
+        return ResponseEntity.ok(Map.of(
+                "message", "Offer banner added successfully",
+                "offerBanners", shop.getBannerUrls()
+        ));
+    }
+
+    @DeleteMapping("/shops/offer-banners")
+    public ResponseEntity<?> deleteOfferBanner(
+            @RequestParam("url") String url,
+            Authentication auth
+    ) {
+        Shop shop = getShopForAuth(auth);
+
+        List<String> banners = shop.getBannerUrls();
+        banners.remove(url);
+        shop.setBannerUrls(banners);
+        shopRepo.save(shop);
+
+        try {
+            fileStorageService.delete(url);
+        } catch (Exception e) {
+            // Log but don't fail if cloud storage deletion throws
+        }
+
+        return ResponseEntity.ok(Map.of(
+                "message", "Offer banner deleted successfully",
+                "offerBanners", shop.getBannerUrls()
+        ));
     }
 
     @PutMapping("/shops/offer")

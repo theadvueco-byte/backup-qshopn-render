@@ -16,6 +16,11 @@ public class PublicShopResponse {
     private String shopName;
     private String category;
     private String shopLogoUrl;
+    private String shopBannerUrl;
+    private java.util.List<String> offerBanners;
+    private String shopOfferName;
+    private java.math.BigDecimal shopOfferPercent;
+    private Boolean offerActive;
 
     private String whatsappNumber;
     private String shortBio;
@@ -39,6 +44,11 @@ public class PublicShopResponse {
 
         r.setShopName(shop.getShopName());
         r.setShopLogoUrl(shop.getLogoPath());
+        r.setShopBannerUrl(shop.getHeaderBannerUrl());
+        r.setOfferBanners(shop.getBannerUrls());
+        r.setShopOfferName(shop.getShopOfferName());
+        r.setShopOfferPercent(shop.getShopOfferPercent());
+        r.setOfferActive(shop.getOfferActive());
         r.setCategory(shop.getCategory());
         r.setWhatsappNumber(shop.getWhatsappNumber());
         r.setShortBio(shop.getShortBio());

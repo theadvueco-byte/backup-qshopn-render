@@ -16,7 +16,7 @@ public interface ShopOnboardingService {
      void saveAddress(String email, Shop s);
 
     // Save branding info
-     void saveBranding(String email, MultipartFile logo, String bio, String insta);
+     Map<String, String> saveBranding(String email, MultipartFile logo, MultipartFile banner, String bio, String insta);
 
     // Submit shop location & photo
      void submitLocation(String email, MultipartFile photo,String gpsLocation);

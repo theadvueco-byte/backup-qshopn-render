@@ -105,7 +105,7 @@ public class ShopOnboardingServiceImpl implements ShopOnboardingService{
 
     @Override
     @Transactional
-    public void saveBranding(String email, MultipartFile logo, String bio, String insta) {
+    public Map<String, String> saveBranding(String email, MultipartFile logo, MultipartFile banner, String bio, String insta) {
         Shop shop = getOrCreate(email);
 
         // 1. Ensure publicCode exists (QR MUST depend on this)
@@ -114,19 +114,39 @@ public class ShopOnboardingServiceImpl implements ShopOnboardingService{
         }
 
         if (logo != null && !logo.isEmpty()) {
-
+            if (logo.getSize() > 1024 * 1024) {
+                throw new IllegalArgumentException("Logo exceeds 1MB limit. Please upload a file under 1MB.");
+            }
             // delete old logo
             if (shop.getLogoPath() != null) {
                 fileStorageService.delete(shop.getLogoPath());
             }
 
-            String path = fileStorageService.store(logo, "logos",shop.getPublicCode());
+            String path = fileStorageService.store(logo, "logos", shop.getPublicCode());
             shop.setLogoPath(path);
+        }
+
+        if (banner != null && !banner.isEmpty()) {
+            if (banner.getSize() > 1024 * 1024) {
+                throw new IllegalArgumentException("Banner image exceeds 1MB limit. Please upload a file under 1MB.");
+            }
+            // delete old banner
+            if (shop.getHeaderBannerUrl() != null) {
+                fileStorageService.delete(shop.getHeaderBannerUrl());
+            }
+
+            String bannerPath = fileStorageService.store(banner, "banners", shop.getPublicCode());
+            shop.setHeaderBannerUrl(bannerPath);
         }
 
         shop.setShortBio(bio);
         shop.setInstagramId(insta);
         shopRepository.save(shop);
+
+        Map<String, String> result = new HashMap<>();
+        result.put("logoUrl", shop.getLogoPath() != null ? shop.getLogoPath() : "");
+        result.put("bannerUrl", shop.getHeaderBannerUrl() != null ? shop.getHeaderBannerUrl() : "");
+        return result;
     }
 
     @Override
@@ -318,6 +338,8 @@ public class ShopOnboardingServiceImpl implements ShopOnboardingService{
         result.put("createdAt", shop.getCreatedAt());
         result.put("pinCode", shop.getPincode());
         result.put("logoUrl", shop.getLogoPath());
+        result.put("bannerUrl", shop.getHeaderBannerUrl());
+        result.put("offerBanners", shop.getBannerUrls());
         result.put("shortBio", shop.getShortBio());
         result.put("instagramId", shop.getInstagramId());
         result.put("shopPhotoUrl", shop.getShopPhotoPath());

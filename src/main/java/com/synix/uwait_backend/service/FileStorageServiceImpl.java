@@ -33,23 +33,58 @@ public class FileStorageServiceImpl implements FileStorageService {
                 throw new IllegalArgumentException("File is empty");
             }
 
-            String key = folder + "/" + shopCode;
+            String originalName = file.getOriginalFilename();
+            String extension = "";
+            if (originalName != null && originalName.contains(".")) {
+                extension = originalName.substring(originalName.lastIndexOf(".")).toLowerCase();
+            }
+
+            String contentType = file.getContentType();
+            boolean isGif = extension.equalsIgnoreCase(".gif") ||
+                           (contentType != null && contentType.toLowerCase().contains("gif"));
+
+            if (isGif) {
+                contentType = "image/gif";
+                if (extension.isEmpty() || !extension.equalsIgnoreCase(".gif")) {
+                    extension = ".gif";
+                }
+            } else if (extension.equalsIgnoreCase(".png") || (contentType != null && contentType.toLowerCase().contains("png"))) {
+                contentType = "image/png";
+                if (extension.isEmpty()) extension = ".png";
+            } else if (extension.equalsIgnoreCase(".webp") || (contentType != null && contentType.toLowerCase().contains("webp"))) {
+                contentType = "image/webp";
+                if (extension.isEmpty()) extension = ".webp";
+            } else if (extension.equalsIgnoreCase(".svg") || (contentType != null && contentType.toLowerCase().contains("svg"))) {
+                contentType = "image/svg+xml";
+                if (extension.isEmpty()) extension = ".svg";
+            } else {
+                contentType = "image/jpeg";
+                if (extension.isEmpty()) extension = ".jpg";
+            }
+
+            String key = folder + "/" + shopCode + "/" + System.currentTimeMillis() + extension;
+
+            System.out.println("[R2 UPLOAD] Starting upload: name=" + originalName + ", size=" + file.getSize() + " bytes, type=" + contentType + ", key=" + key);
 
             PutObjectRequest request = PutObjectRequest.builder()
                     .bucket(bucket)
                     .key(key)
-                    .contentType(file.getContentType())
+                    .contentType(contentType)
                     .build();
 
             s3Client.putObject(
                     request,
-                    RequestBody.fromInputStream(file.getInputStream(), file.getSize())
+                    RequestBody.fromBytes(file.getBytes())
             );
 
-            return publicUrl + "/" + key;
+            String finalUrl = publicUrl + "/" + key;
+            System.out.println("[R2 UPLOAD] Successfully uploaded to: " + finalUrl);
+            return finalUrl;
 
         } catch (Exception e) {
-            throw new RuntimeException("Failed to upload to R2", e);
+            System.err.println("CRITICAL: Failed to upload to Cloudflare R2: " + e.getMessage());
+            e.printStackTrace();
+            throw new RuntimeException("Failed to upload to R2: " + e.getMessage(), e);
         }
     }
 
@@ -102,6 +137,14 @@ public class FileStorageServiceImpl implements FileStorageService {
                 extension = originalName.substring(originalName.lastIndexOf("."));
             }
 
+            String contentType = file.getContentType();
+            if (extension.equalsIgnoreCase(".gif") || (contentType != null && contentType.toLowerCase().contains("gif"))) {
+                contentType = "image/gif";
+                if (extension.isEmpty()) extension = ".gif";
+            } else if (contentType == null || contentType.isBlank() || contentType.contains("octet-stream")) {
+                contentType = "image/jpeg";
+            }
+
             // ✅ Proper key with extension
             String key = "products/" + shopCode + "/" + productId +
                     "/" + shopCode + "_" + productId + "_" + index + extension;
@@ -109,7 +152,7 @@ public class FileStorageServiceImpl implements FileStorageService {
             PutObjectRequest request = PutObjectRequest.builder()
                     .bucket(bucket)
                     .key(key)
-                    .contentType(file.getContentType()) // VERY IMPORTANT
+                    .contentType(contentType) // VERY IMPORTANT
                     .build();
 
             s3Client.putObject(
@@ -140,7 +183,7 @@ public class FileStorageServiceImpl implements FileStorageService {
             s3Client.deleteObject(request);
 
         } catch (Exception e) {
-            throw new RuntimeException("Failed to delete from R2", e);
+            System.err.println("Warning: Failed to delete previous file from R2: " + e.getMessage());
         }
     }
 //

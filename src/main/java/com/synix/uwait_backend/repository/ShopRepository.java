@@ -16,16 +16,19 @@ public interface ShopRepository extends JpaRepository<Shop, Long> {
     // Owner side
     Optional<Shop> findByOwner_Email(String ownerEmail);
 
-    // Customer / Public side (QR / URL)
+    // Customer / Public side (QR / URL) - case-insensitive
+    @Query("SELECT s FROM Shop s WHERE UPPER(s.publicCode) = UPPER(:publicCode)")
     Optional<Shop> findByPublicCode(String publicCode);
 
     // Slug checks (optional if you still use slug)
     boolean existsBySlug(String slug);
 
+    @Query("SELECT s FROM Shop s WHERE UPPER(s.publicCode) = UPPER(:code) AND s.active = true")
     Optional<Shop> findByPublicCodeAndActiveTrue(String code);
 
     long countByUpiVerifiedTrue();
 
+    @Query("SELECT s FROM Shop s WHERE UPPER(s.publicCode) = UPPER(:publicCode) AND s.ownerEmail = :ownerEmail")
     Optional<Shop> findByPublicCodeAndOwnerEmail(String publicCode, String ownerEmail);
 
     long countByActiveTrue();

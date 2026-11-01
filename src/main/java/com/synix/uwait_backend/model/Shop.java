@@ -65,6 +65,30 @@ public class Shop {
 
     private String logoPath;
 
+    @Column(name = "header_banner_url", columnDefinition = "TEXT")
+    private String headerBannerUrl;
+
+    @Column(columnDefinition = "TEXT")
+    private String bannerPath;
+
+    public java.util.List<String> getBannerUrls() {
+        if (bannerPath == null || bannerPath.isBlank()) {
+            return new java.util.ArrayList<>();
+        }
+        return new java.util.ArrayList<>(java.util.Arrays.stream(bannerPath.split(","))
+                .map(String::trim)
+                .filter(s -> !s.isEmpty())
+                .toList());
+    }
+
+    public void setBannerUrls(java.util.List<String> urls) {
+        if (urls == null || urls.isEmpty()) {
+            this.bannerPath = null;
+        } else {
+            this.bannerPath = String.join(",", urls);
+        }
+    }
+
     @Column(length = 120)
     private String shortBio;
     private String instagramId;

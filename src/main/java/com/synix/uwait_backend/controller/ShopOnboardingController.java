@@ -56,11 +56,16 @@ public class ShopOnboardingController {
 
     @PostMapping(value = "/branding", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
     public ResponseEntity<?> branding(@RequestParam(required = false) MultipartFile logo,
+                                      @RequestParam(required = false) MultipartFile banner,
                                       @RequestParam(required = false) String shortBio,
                                       @RequestParam(required = false) String instagramId,
                                       Authentication auth) {
-        service.saveBranding(email(auth), logo, shortBio, instagramId);
-        return ResponseEntity.ok(Map.of("message", "Branding info saved successfully"));
+        Map<String, String> brandingUrls = service.saveBranding(email(auth), logo, banner, shortBio, instagramId);
+        return ResponseEntity.ok(Map.of(
+            "message", "Branding info saved successfully",
+            "logoUrl", brandingUrls.getOrDefault("logoUrl", ""),
+            "bannerUrl", brandingUrls.getOrDefault("bannerUrl", "")
+        ));
     }
 
     @PostMapping(value = "/location-proof", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)

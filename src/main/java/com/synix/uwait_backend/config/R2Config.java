@@ -8,6 +8,8 @@ import software.amazon.awssdk.auth.credentials.StaticCredentialsProvider;
 import software.amazon.awssdk.regions.Region;
 import software.amazon.awssdk.services.s3.S3Client;
 
+import software.amazon.awssdk.services.s3.S3Configuration;
+
 import java.net.URI;
 
 @Configuration
@@ -24,13 +26,18 @@ public class R2Config {
 
     @Bean
     public S3Client s3Client() {
+        S3Configuration serviceConfiguration = S3Configuration.builder()
+                .pathStyleAccessEnabled(true)
+                .chunkedEncodingEnabled(false)
+                .build();
+
         return S3Client.builder()
                 .endpointOverride(URI.create(endpoint))
                 .credentialsProvider(
                         StaticCredentialsProvider.create(
                                 AwsBasicCredentials.create(accessKey, secretKey)))
                 .region(Region.of("auto"))
-                .forcePathStyle(true)   // 🔥 Important for R2
+                .serviceConfiguration(serviceConfiguration)
                 .build();
     }
 }

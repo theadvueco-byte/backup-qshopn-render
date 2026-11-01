@@ -14,6 +14,11 @@ public class ShopResponse {
 
     private String publicCode;
     private String shopLogoUrl;
+    private String shopBannerUrl;
+    private java.util.List<String> offerBanners;
+    private String shopOfferName;
+    private java.math.BigDecimal shopOfferPercent;
+    private Boolean offerActive;
 
 
     private String shopName;
