@@ -137,12 +137,15 @@ public class OwnerController {
     @PostMapping(value = "/shops/offer-banners", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
     public ResponseEntity<?> addOfferBanner(
             @RequestParam("file") MultipartFile file,
+            @RequestParam(value = "replaceUrl", required = false) String replaceUrl,
             Authentication auth
     ) {
         Shop shop = getShopForAuth(auth);
 
         List<String> banners = shop.getBannerUrls();
-        if (banners.size() >= 5) {
+        boolean isReplacing = replaceUrl != null && !replaceUrl.isBlank();
+
+        if (!isReplacing && banners.size() >= 5) {
             return ResponseEntity.badRequest().body(Map.of("message", "Maximum 5 offer banners allowed. Please delete one first."));
         }
 
@@ -151,12 +154,28 @@ public class OwnerController {
         }
 
         String bannerUrl = fileStorageService.store(file, "banners", shop.getPublicCode());
-        banners.add(bannerUrl);
+
+        if (isReplacing) {
+            int idx = banners.indexOf(replaceUrl);
+            if (idx != -1) {
+                banners.set(idx, bannerUrl);
+            } else {
+                banners.add(bannerUrl);
+            }
+            try {
+                fileStorageService.delete(replaceUrl);
+            } catch (Exception e) {
+                // Ignore cloud deletion errors
+            }
+        } else {
+            banners.add(bannerUrl);
+        }
+
         shop.setBannerUrls(banners);
         shopRepo.save(shop);
 
         return ResponseEntity.ok(Map.of(
-                "message", "Offer banner added successfully",
+                "message", isReplacing ? "Offer banner replaced successfully" : "Offer banner added successfully",
                 "offerBanners", shop.getBannerUrls()
         ));
     }
@@ -182,6 +201,27 @@ public class OwnerController {
         return ResponseEntity.ok(Map.of(
                 "message", "Offer banner deleted successfully",
                 "offerBanners", shop.getBannerUrls()
+        ));
+    }
+
+    @DeleteMapping("/shops/header-banner")
+    public ResponseEntity<?> deleteHeaderBanner(Authentication auth) {
+        Shop shop = getShopForAuth(auth);
+        String oldBanner = shop.getHeaderBannerUrl();
+        shop.setHeaderBannerUrl(null);
+        shopRepo.save(shop);
+
+        if (oldBanner != null) {
+            try {
+                fileStorageService.delete(oldBanner);
+            } catch (Exception e) {
+                // Ignore cloud deletion errors
+            }
+        }
+
+        return ResponseEntity.ok(Map.of(
+                "message", "Header banner removed successfully",
+                "shopBannerUrl", ""
         ));
     }
 

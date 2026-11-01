@@ -18,6 +18,8 @@ public interface ShopOnboardingService {
     // Save branding info
      Map<String, String> saveBranding(String email, MultipartFile logo, MultipartFile banner, String bio, String insta);
 
+     Map<String, String> saveBranding(String email, MultipartFile logo, MultipartFile banner, String bio, String insta, Boolean removeBanner);
+
     // Submit shop location & photo
      void submitLocation(String email, MultipartFile photo,String gpsLocation);
 

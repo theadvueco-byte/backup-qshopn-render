@@ -169,11 +169,27 @@ public class FileStorageServiceImpl implements FileStorageService {
 
     @Override
     public void delete(String fileUrl) {
-
         try {
             if (fileUrl == null || fileUrl.isBlank()) return;
 
-            String key = fileUrl.replace(publicUrl + "/", "");
+            String cleanPublic = publicUrl != null ? publicUrl.replaceAll("/+$", "") : "";
+            String key = fileUrl;
+            if (!cleanPublic.isEmpty() && key.startsWith(cleanPublic + "/")) {
+                key = key.substring(cleanPublic.length() + 1);
+            } else if (!cleanPublic.isEmpty() && key.contains(cleanPublic)) {
+                key = key.substring(key.indexOf(cleanPublic) + cleanPublic.length());
+                if (key.startsWith("/")) {
+                    key = key.substring(1);
+                }
+            } else if (key.contains("banners/")) {
+                key = key.substring(key.indexOf("banners/"));
+            } else if (key.contains("logos/")) {
+                key = key.substring(key.indexOf("logos/"));
+            } else if (key.contains("products/")) {
+                key = key.substring(key.indexOf("products/"));
+            }
+
+            System.out.println("[R2 DELETE] Deleting object key: " + key + " from bucket: " + bucket);
 
             DeleteObjectRequest request = DeleteObjectRequest.builder()
                     .bucket(bucket)
@@ -181,6 +197,7 @@ public class FileStorageServiceImpl implements FileStorageService {
                     .build();
 
             s3Client.deleteObject(request);
+            System.out.println("[R2 DELETE] Successfully deleted object key: " + key);
 
         } catch (Exception e) {
             System.err.println("Warning: Failed to delete previous file from R2: " + e.getMessage());

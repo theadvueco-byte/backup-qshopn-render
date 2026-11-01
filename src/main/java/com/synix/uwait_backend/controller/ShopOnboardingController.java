@@ -59,8 +59,9 @@ public class ShopOnboardingController {
                                       @RequestParam(required = false) MultipartFile banner,
                                       @RequestParam(required = false) String shortBio,
                                       @RequestParam(required = false) String instagramId,
+                                      @RequestParam(required = false) Boolean removeBanner,
                                       Authentication auth) {
-        Map<String, String> brandingUrls = service.saveBranding(email(auth), logo, banner, shortBio, instagramId);
+        Map<String, String> brandingUrls = service.saveBranding(email(auth), logo, banner, shortBio, instagramId, removeBanner);
         return ResponseEntity.ok(Map.of(
             "message", "Branding info saved successfully",
             "logoUrl", brandingUrls.getOrDefault("logoUrl", ""),

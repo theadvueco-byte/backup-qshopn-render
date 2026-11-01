@@ -106,6 +106,12 @@ public class ShopOnboardingServiceImpl implements ShopOnboardingService{
     @Override
     @Transactional
     public Map<String, String> saveBranding(String email, MultipartFile logo, MultipartFile banner, String bio, String insta) {
+        return saveBranding(email, logo, banner, bio, insta, false);
+    }
+
+    @Override
+    @Transactional
+    public Map<String, String> saveBranding(String email, MultipartFile logo, MultipartFile banner, String bio, String insta, Boolean removeBanner) {
         Shop shop = getOrCreate(email);
 
         // 1. Ensure publicCode exists (QR MUST depend on this)
@@ -126,7 +132,12 @@ public class ShopOnboardingServiceImpl implements ShopOnboardingService{
             shop.setLogoPath(path);
         }
 
-        if (banner != null && !banner.isEmpty()) {
+        if (Boolean.TRUE.equals(removeBanner)) {
+            if (shop.getHeaderBannerUrl() != null) {
+                fileStorageService.delete(shop.getHeaderBannerUrl());
+                shop.setHeaderBannerUrl(null);
+            }
+        } else if (banner != null && !banner.isEmpty()) {
             if (banner.getSize() > 1024 * 1024) {
                 throw new IllegalArgumentException("Banner image exceeds 1MB limit. Please upload a file under 1MB.");
             }
