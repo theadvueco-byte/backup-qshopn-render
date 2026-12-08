@@ -20,7 +20,7 @@ public class JwtProvider {
         String roles = populateAuthoroties(authorities);
         String jwt = Jwts.builder()
                 .setIssuedAt(new Date())
-                .setExpiration(new Date(new Date().getTime()+86400000))
+                .setExpiration(new Date(new Date().getTime() + 15 * 60 * 1000)) // 15 minutes
                 .claim("email",auth.getName())
                 .claim("authorities",roles)
                 .signWith(key)

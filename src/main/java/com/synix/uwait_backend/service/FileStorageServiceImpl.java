@@ -2,7 +2,10 @@ package com.synix.uwait_backend.service;
 
 import com.cloudinary.Cloudinary;
 import com.cloudinary.utils.ObjectUtils;
+import com.synix.uwait_backend.util.ResilienceHelper;
 import lombok.RequiredArgsConstructor;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.web.multipart.MultipartFile;
@@ -16,6 +19,8 @@ import java.util.Map;
 @Service
 @RequiredArgsConstructor
 public class FileStorageServiceImpl implements FileStorageService {
+
+    private static final Logger log = LoggerFactory.getLogger(FileStorageServiceImpl.class);
 
     private final S3Client s3Client;
 
@@ -64,7 +69,8 @@ public class FileStorageServiceImpl implements FileStorageService {
 
             String key = folder + "/" + shopCode + "/" + System.currentTimeMillis() + extension;
 
-            System.out.println("[R2 UPLOAD] Starting upload: name=" + originalName + ", size=" + file.getSize() + " bytes, type=" + contentType + ", key=" + key);
+            log.debug("Starting R2 upload: name={}, size={} bytes, type={}, key={}",
+                    originalName, file.getSize(), contentType, key);
 
             PutObjectRequest request = PutObjectRequest.builder()
                     .bucket(bucket)
@@ -72,19 +78,24 @@ public class FileStorageServiceImpl implements FileStorageService {
                     .contentType(contentType)
                     .build();
 
-            s3Client.putObject(
-                    request,
-                    RequestBody.fromBytes(file.getBytes())
+            byte[] fileBytes = file.getBytes();
+            ResilienceHelper.executeWithResilience(
+                    "cloudflare-r2",
+                    "putObject",
+                    3,
+                    300L,
+                    () -> s3Client.putObject(request, RequestBody.fromBytes(fileBytes))
             );
 
             String finalUrl = publicUrl + "/" + key;
-            System.out.println("[R2 UPLOAD] Successfully uploaded to: " + finalUrl);
+            log.info("R2 upload succeeded: key={}", key);
             return finalUrl;
 
+        } catch (IllegalArgumentException e) {
+            throw e;
         } catch (Exception e) {
-            System.err.println("CRITICAL: Failed to upload to Cloudflare R2: " + e.getMessage());
-            e.printStackTrace();
-            throw new RuntimeException("Failed to upload to R2: " + e.getMessage(), e);
+            log.error("Failed to upload file to Cloudflare R2: {}", e.getMessage(), e);
+            throw new RuntimeException("File storage service is temporarily unavailable. Please try again shortly.", e);
         }
     }
 
@@ -189,7 +200,7 @@ public class FileStorageServiceImpl implements FileStorageService {
                 key = key.substring(key.indexOf("products/"));
             }
 
-            System.out.println("[R2 DELETE] Deleting object key: " + key + " from bucket: " + bucket);
+            log.debug("Deleting R2 object key={}", key);
 
             DeleteObjectRequest request = DeleteObjectRequest.builder()
                     .bucket(bucket)
@@ -197,10 +208,10 @@ public class FileStorageServiceImpl implements FileStorageService {
                     .build();
 
             s3Client.deleteObject(request);
-            System.out.println("[R2 DELETE] Successfully deleted object key: " + key);
+            log.info("Deleted R2 object key={}", key);
 
         } catch (Exception e) {
-            System.err.println("Warning: Failed to delete previous file from R2: " + e.getMessage());
+            log.warn("Failed to delete previous file from R2: {}", e.getMessage());
         }
     }
 //

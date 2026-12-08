@@ -292,7 +292,6 @@ public class ProductController {
                 );
 
                 oldImage.setImageUrl(newUrl);
-                System.out.println(newUrl);
             }
 
             // --------- ADD NEW ---------
@@ -315,8 +314,6 @@ public class ProductController {
                 newImage.setProduct(p);
                 newImage.setImageUrl(newUrl);
                 newImage.setOrderIndex(nextIndex);
-
-                System.out.println(newUrl);
 
                 p.getImages().add(newImage);
             }

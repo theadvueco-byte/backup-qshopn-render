@@ -12,6 +12,7 @@ import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
+import jakarta.validation.Valid;
 import org.springframework.web.multipart.MultipartFile;
 
 import java.io.IOException;
@@ -104,7 +105,7 @@ public class PublicOrderController {
     @PostMapping("/{code}/order")
     public ResponseEntity<?> placeOrder(
             @PathVariable String code,
-            @RequestBody CreateOrderRequest request,
+            @Valid @RequestBody CreateOrderRequest request,
             @RequestParam PaymentMode paymentMode
     ) throws IOException {
         Order savedOrder = orderService.placeOrder(code, request, paymentMode);

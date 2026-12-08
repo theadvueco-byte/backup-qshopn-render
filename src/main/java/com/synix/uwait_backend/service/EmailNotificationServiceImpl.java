@@ -8,7 +8,10 @@ import com.sendgrid.helpers.mail.Mail;
 import com.sendgrid.helpers.mail.objects.Attachments;
 import com.sendgrid.helpers.mail.objects.Content;
 import com.sendgrid.helpers.mail.objects.Email;
+import com.synix.uwait_backend.util.ResilienceHelper;
 import lombok.RequiredArgsConstructor;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 
@@ -17,6 +20,8 @@ import java.util.Base64;
 @Service
 @RequiredArgsConstructor
 public class EmailNotificationServiceImpl implements EmailNotificationService {
+
+    private static final Logger log = LoggerFactory.getLogger(EmailNotificationServiceImpl.class);
 
     private final SendGrid sendGrid;
 
@@ -42,11 +47,23 @@ public class EmailNotificationServiceImpl implements EmailNotificationService {
             request.setEndpoint("mail/send");
             request.setBody(mail.build());
 
-            Response response = sendGrid.api(request);
-            System.out.println("Email sent to " + to + " via SendGrid | Status: " + response.getStatusCode());
+            Response response = ResilienceHelper.executeWithResilience(
+                    "sendgrid",
+                    "sendMail",
+                    3,
+                    300L,
+                    () -> {
+                        Response res = sendGrid.api(request);
+                        if (res.getStatusCode() >= 500) {
+                            throw new RuntimeException("SendGrid transient status " + res.getStatusCode());
+                        }
+                        return res;
+                    }
+            );
+            log.info("Email sent via SendGrid | status={}", response.getStatusCode());
         } catch (Exception e) {
-            System.err.println("Failed to send email to " + to + " via SendGrid: " + e.getMessage());
-            throw new RuntimeException("Failed to send email: " + e.getMessage(), e);
+            // Graceful degradation: log failure with MDC context without crashing caller flow
+            log.error("Email notification degraded (failed to send via SendGrid): {}", e.getMessage(), e);
         }
     }
 
@@ -81,11 +98,23 @@ public class EmailNotificationServiceImpl implements EmailNotificationService {
             request.setEndpoint("mail/send");
             request.setBody(mail.build());
 
-            Response response = sendGrid.api(request);
-            System.out.println("Email with attachment sent to " + to + " via SendGrid | Status: " + response.getStatusCode());
+            Response response = ResilienceHelper.executeWithResilience(
+                    "sendgrid",
+                    "sendMailWithAttachment",
+                    3,
+                    300L,
+                    () -> {
+                        Response res = sendGrid.api(request);
+                        if (res.getStatusCode() >= 500) {
+                            throw new RuntimeException("SendGrid transient status " + res.getStatusCode());
+                        }
+                        return res;
+                    }
+            );
+            log.info("Email with attachment sent via SendGrid | status={}", response.getStatusCode());
         } catch (Exception e) {
-            System.err.println("Failed to send email with attachment to " + to + " via SendGrid: " + e.getMessage());
-            throw new RuntimeException("Failed to send email with attachment: " + e.getMessage(), e);
+            // Graceful degradation: log failure with MDC context without crashing caller flow
+            log.error("Email notification with attachment degraded (failed via SendGrid): {}", e.getMessage(), e);
         }
     }
 }

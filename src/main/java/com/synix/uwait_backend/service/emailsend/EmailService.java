@@ -8,6 +8,9 @@ import com.sendgrid.helpers.mail.Mail;
 import com.sendgrid.helpers.mail.objects.Email;
 import com.sendgrid.helpers.mail.objects.Personalization;
 import com.synix.uwait_backend.model.Order;
+import com.synix.uwait_backend.util.ResilienceHelper;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import com.sendgrid.helpers.mail.objects.Attachments;
@@ -23,6 +26,8 @@ import java.util.Map;
 
 @Service
 public class EmailService {
+
+    private static final Logger log = LoggerFactory.getLogger(EmailService.class);
 
     @Value("${sendgrid.from.email}")
     private String fromEmail;
@@ -81,9 +86,28 @@ public class EmailService {
         request.setEndpoint("mail/send");
         request.setBody(mail.build());
 
-        Response response = sendGrid.api(request);
-
-        System.out.println("SendGrid Status: " + response.getStatusCode());
+        try {
+            Response response = ResilienceHelper.executeWithResilience(
+                    "sendgrid",
+                    "sendOtp",
+                    3,
+                    300L,
+                    () -> {
+                        Response res = sendGrid.api(request);
+                        if (res.getStatusCode() >= 500) {
+                            throw new IOException("SendGrid transient status " + res.getStatusCode());
+                        }
+                        return res;
+                    }
+            );
+            log.info("SendGrid OTP email status={}", response.getStatusCode());
+        } catch (IOException ex) {
+            log.error("Failed to send OTP email via SendGrid: {}", ex.getMessage(), ex);
+            throw ex;
+        } catch (Exception ex) {
+            log.error("Failed to send OTP email via SendGrid: {}", ex.getMessage(), ex);
+            throw new IOException("Email delivery service is temporarily unavailable", ex);
+        }
     }
 
 
@@ -313,7 +337,7 @@ public class EmailService {
 
         Response response = sendGrid.api(request);
 
-        System.out.println("Contact Email Sent | Status: " + response.getStatusCode());
+        log.info("Contact email sent | status={}", response.getStatusCode());
     }
 
 
@@ -342,7 +366,7 @@ public class EmailService {
         request.setBody(mail.build());
 
         Response response = sendGrid.api(request);
-        System.out.println("Email sent | Status: " + response.getStatusCode());
+        log.info("Email sent | status={}", response.getStatusCode());
     }
 
 

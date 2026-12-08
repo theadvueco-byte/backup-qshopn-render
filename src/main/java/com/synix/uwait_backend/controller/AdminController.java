@@ -100,9 +100,8 @@ public class AdminController {
             }
             return ResponseEntity.ok(shopDetails);
         } catch (Exception e) {
-            e.printStackTrace();
             return ResponseEntity.status(500)
-                    .body(Map.of("error", "Something went wrong", "message", e.getMessage()));
+                    .body(Map.of("error", "Something went wrong", "message", "Unable to fetch shop details"));
         }
     }
 

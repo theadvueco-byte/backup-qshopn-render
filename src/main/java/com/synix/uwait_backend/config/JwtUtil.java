@@ -16,7 +16,7 @@ import static com.synix.uwait_backend.config.JwtConstant.SECRET_KEY;
 @Component
 public class JwtUtil {
 
-    private static final long EXPIRATION = 24 * 60 * 60 * 1000;
+    private static final long EXPIRATION = 15 * 60 * 1000; // 15 minutes short-lived access token
     SecretKey key = Keys.hmacShaKeyFor(SECRET_KEY.getBytes());
     public String generateToken(User user) {
 

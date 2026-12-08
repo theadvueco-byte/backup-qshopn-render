@@ -17,7 +17,11 @@ import org.springframework.web.cors.CorsConfigurationSource;
 import org.springframework.web.cors.UrlBasedCorsConfigurationSource;
 
 import jakarta.servlet.http.HttpServletResponse;
+import org.slf4j.MDC;
+import java.time.LocalDateTime;
+import java.time.format.DateTimeFormatter;
 import java.util.List;
+import java.util.UUID;
 
 @Configuration
 @EnableMethodSecurity
@@ -70,25 +74,42 @@ public class SecurityConfig {
                 .exceptionHandling(ex -> ex
                         .authenticationEntryPoint((request, response, authException) -> {
                             String msg = "Authentication required to access this resource";
-                            request.setAttribute("ERROR_MESSAGE", msg);
-                            response.setStatus(HttpServletResponse.SC_UNAUTHORIZED);
-                            response.setContentType("application/json");
-                            response.setCharacterEncoding("UTF-8");
-                            response.getWriter().write("{\"error\":\"Unauthorized\",\"message\":\"" + msg + "\",\"status\":401}");
+                            writeSecurityErrorResponse(request, response, HttpServletResponse.SC_UNAUTHORIZED, "Unauthorized", msg);
                         })
                         .accessDeniedHandler((request, response, accessDeniedException) -> {
                             String msg = "You do not have permission to access this resource";
-                            request.setAttribute("ERROR_MESSAGE", msg);
-                            response.setStatus(HttpServletResponse.SC_FORBIDDEN);
-                            response.setContentType("application/json");
-                            response.setCharacterEncoding("UTF-8");
-                            response.getWriter().write("{\"error\":\"Forbidden\",\"message\":\"" + msg + "\",\"status\":403}");
+                            writeSecurityErrorResponse(request, response, HttpServletResponse.SC_FORBIDDEN, "Forbidden", msg);
                         })
                 )
 
                 .addFilterBefore(jwtTokenValidator(), BasicAuthenticationFilter.class);
 
         return http.build();
+    }
+
+    private void writeSecurityErrorResponse(
+            jakarta.servlet.http.HttpServletRequest request,
+            HttpServletResponse response,
+            int status,
+            String error,
+            String message
+    ) throws java.io.IOException {
+        String correlationId = MDC.get(LoggingFilter.MDC_CORRELATION_KEY);
+        if (correlationId == null || correlationId.isBlank()) {
+            Object attr = request.getAttribute(LoggingFilter.CORRELATION_ATTR);
+            correlationId = attr != null ? attr.toString() : UUID.randomUUID().toString();
+        }
+        String timestamp = LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss"));
+
+        request.setAttribute("ERROR_MESSAGE", message);
+        response.setHeader(LoggingFilter.CORRELATION_HEADER, correlationId);
+        response.setStatus(status);
+        response.setContentType("application/json");
+        response.setCharacterEncoding("UTF-8");
+        response.getWriter().write(String.format(
+                "{\"error\":\"%s\",\"message\":\"%s\",\"status\":%d,\"correlationId\":\"%s\",\"timestamp\":\"%s\",\"path\":\"%s\"}",
+                error, message, status, correlationId, timestamp, request.getRequestURI()
+        ));
     }
 
     // ✅ THIS IS THE KEY FIX

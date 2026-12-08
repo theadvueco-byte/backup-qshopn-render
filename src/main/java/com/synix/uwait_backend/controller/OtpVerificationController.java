@@ -2,6 +2,7 @@ package com.synix.uwait_backend.controller;
 
 import com.synix.uwait_backend.dto.OtpVerifyRequest;
 import com.synix.uwait_backend.service.OtpService;
+import jakarta.validation.Valid;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -20,7 +21,7 @@ public class OtpVerificationController {
 
     @PostMapping("/verify-email-otp")
     public ResponseEntity<?> verifyEmailOtp(
-            @RequestBody OtpVerifyRequest request) {
+            @Valid @RequestBody OtpVerifyRequest request) {
 
         otpService.verifyOtp(request);
         return ResponseEntity.ok(Map.of("message","Email verified successfully"));

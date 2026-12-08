@@ -1,10 +1,12 @@
 package com.synix.uwait_backend.exception;
 
+import com.synix.uwait_backend.config.LoggingFilter;
 import jakarta.persistence.EntityNotFoundException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.ConstraintViolationException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.slf4j.MDC;
 import org.springframework.dao.DataAccessException;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.mail.MailException;
@@ -32,6 +34,7 @@ import java.time.format.DateTimeFormatter;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.NoSuchElementException;
+import java.util.UUID;
 
 @RestControllerAdvice
 public class GlobalExceptionHandler {
@@ -227,11 +230,14 @@ public class GlobalExceptionHandler {
         if (lower.contains("mailconnectexception") || lower.contains("sockettimeoutexception")
                 || lower.contains("connection refused") || lower.contains("connection timed out")
                 || lower.contains("couldn't connect to host") || lower.contains("broken pipe")
-                || lower.contains("nullpointerexception") || lower.contains("sqlexception")
+                || lower.contains("nullpointerexception") || lower.contains("cannot invoke")
+                || lower.contains("sqlexception") || lower.contains("jdbc") || lower.contains("hibernate")
+                || lower.contains("s3exception") || lower.contains("sdkexception")
+                || lower.contains("sendgrid") || lower.contains("ioexception")
                 || lower.contains("org.eclipse.angus") || lower.contains("org.springframework")) {
             log.error("Internal service failure caught in RuntimeException at URI {}: ", request.getRequestURI(), ex);
             return buildResponse(HttpStatus.SERVICE_UNAVAILABLE, "Service Unavailable",
-                    "Email delivery or dependent service is temporarily unavailable. Please try again shortly.", request, null);
+                    "Dependent service is temporarily unavailable. Please try again shortly.", request, null);
         }
 
         // Categorize by common domain messages
@@ -265,15 +271,31 @@ public class GlobalExceptionHandler {
     private ResponseEntity<?> buildResponse(HttpStatus status, String error, String message,
                                             HttpServletRequest request, Map<String, Object> extra) {
         String msg = (message != null && !message.isBlank()) ? message : error;
+        String correlationId = MDC.get(LoggingFilter.MDC_CORRELATION_KEY);
+        if ((correlationId == null || correlationId.isBlank()) && request != null) {
+            Object attr = request.getAttribute(LoggingFilter.CORRELATION_ATTR);
+            if (attr != null) correlationId = attr.toString();
+        }
+        if (correlationId == null || correlationId.isBlank()) {
+            correlationId = UUID.randomUUID().toString();
+        }
 
         if (request != null) {
             request.setAttribute("ERROR_MESSAGE", msg);
+        }
+
+        if (status.is4xxClientError()) {
+            log.warn("Client error {} {} -> {} ({}): {}",
+                    request != null ? request.getMethod() : "-",
+                    request != null ? request.getRequestURI() : "-",
+                    status.value(), error, msg);
         }
 
         Map<String, Object> body = new LinkedHashMap<>();
         body.put("error", error);
         body.put("message", msg);
         body.put("status", status.value());
+        body.put("correlationId", correlationId);
         body.put("timestamp", LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss")));
         if (request != null) {
             body.put("path", request.getRequestURI());

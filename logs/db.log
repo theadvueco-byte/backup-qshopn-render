@@ -1,0 +1,9 @@
+2026-12-07 23:25:35.558 INFO  [restartedMain] [corrId=none user=anonymous] com.zaxxer.hikari.HikariDataSource - HikariPool-5 - Starting...
+2026-12-07 23:25:37.911 INFO  [restartedMain] [corrId=none user=anonymous] com.zaxxer.hikari.pool.HikariPool - HikariPool-5 - Added connection org.postgresql.jdbc.PgConnection@2061d222
+2026-12-07 23:25:37.912 INFO  [restartedMain] [corrId=none user=anonymous] com.zaxxer.hikari.HikariDataSource - HikariPool-5 - Start completed.
+2026-12-07 23:25:40.659 DEBUG [restartedMain] [corrId=none user=anonymous] org.hibernate.SQL - alter table if exists shops alter column banner_path set data type TEXT
+2026-12-07 23:25:40.954 DEBUG [restartedMain] [corrId=none user=anonymous] org.hibernate.SQL - alter table if exists shops alter column header_banner_url set data type TEXT
+2026-12-07 23:25:41.261 DEBUG [restartedMain] [corrId=none user=anonymous] org.hibernate.SQL - alter table if exists shops alter column qr_code set data type bytea
+2026-12-07 23:26:01.293 DEBUG [restartedMain] [corrId=none user=anonymous] o.s.jdbc.datasource.DataSourceUtils - Fetching JDBC Connection from DataSource
+2026-12-07 23:26:54.398 INFO  [Thread-19] [corrId=none user=anonymous] com.zaxxer.hikari.HikariDataSource - HikariPool-5 - Shutdown initiated...
+2026-12-07 23:26:54.647 INFO  [Thread-19] [corrId=none user=anonymous] com.zaxxer.hikari.HikariDataSource - HikariPool-5 - Shutdown completed.

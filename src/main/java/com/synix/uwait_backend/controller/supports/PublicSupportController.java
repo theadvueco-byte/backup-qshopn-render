@@ -6,6 +6,7 @@ import com.synix.uwait_backend.model.supports.SupportTicket;
 import com.synix.uwait_backend.service.EmailNotificationService;
 import com.synix.uwait_backend.service.SupportTicketService;
 import com.synix.uwait_backend.service.emailsend.EmailService;
+import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -26,7 +27,7 @@ public class PublicSupportController {
     private final EmailNotificationService emailNotificationService;
 
     @PostMapping
-    public ResponseEntity<?> raise(@RequestBody SupportTicketRequest req) throws IOException {
+    public ResponseEntity<?> raise(@Valid @RequestBody SupportTicketRequest req) throws IOException {
         SupportTicket ticket = service.raiseTicket(req);
         return ResponseEntity.ok(Map.of(
                 "ticketId", ticket.getId(),
@@ -43,7 +44,7 @@ public class PublicSupportController {
     }
 
     @PostMapping("/contact")
-    public ResponseEntity<?> contact(@RequestBody ContactRequest request) {
+    public ResponseEntity<?> contact(@Valid @RequestBody ContactRequest request) {
 
         try {
 //            emailService.sendSimpleContactEmail(
@@ -60,7 +61,6 @@ public class PublicSupportController {
             return ResponseEntity.ok("Sent successfully");
 
         } catch (Exception e) {
-                e.printStackTrace(); // 👈 THIS LINE IS CRITICAL
             return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR)
                     .body("Failed to send");
         }
