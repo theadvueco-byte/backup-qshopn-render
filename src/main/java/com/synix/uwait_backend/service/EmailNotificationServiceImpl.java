@@ -1,21 +1,16 @@
 package com.synix.uwait_backend.service;
 
-import com.sendgrid.Method;
-import com.sendgrid.Request;
-import com.sendgrid.Response;
-import com.sendgrid.SendGrid;
-import com.sendgrid.helpers.mail.Mail;
-import com.sendgrid.helpers.mail.objects.Attachments;
-import com.sendgrid.helpers.mail.objects.Content;
-import com.sendgrid.helpers.mail.objects.Email;
 import com.synix.uwait_backend.util.ResilienceHelper;
+import jakarta.mail.internet.MimeMessage;
 import lombok.RequiredArgsConstructor;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.core.io.ByteArrayResource;
+import org.springframework.core.io.ClassPathResource;
+import org.springframework.mail.javamail.JavaMailSender;
+import org.springframework.mail.javamail.MimeMessageHelper;
 import org.springframework.stereotype.Service;
-
-import java.util.Base64;
 
 @Service
 @RequiredArgsConstructor
@@ -23,9 +18,9 @@ public class EmailNotificationServiceImpl implements EmailNotificationService {
 
     private static final Logger log = LoggerFactory.getLogger(EmailNotificationServiceImpl.class);
 
-    private final SendGrid sendGrid;
+    private final JavaMailSender mailSender;
 
-    @Value("${sendgrid.from.email:theadvue@qshopn.com}")
+    @Value("${spring.mail.username:theadvue@qshopn.com}")
     private String fromEmail;
 
     @Value("${sendgrid.replyto.email:theadvue@qshopn.com}")
@@ -33,38 +28,12 @@ public class EmailNotificationServiceImpl implements EmailNotificationService {
 
     @Override
     public void sendMail(String to, String subject, String body) {
-        try {
-            Email from = new Email(fromEmail);
-            Email toEmail = new Email(to);
-            Content content = new Content("text/plain", body);
-            Mail mail = new Mail(from, subject, toEmail, content);
-            if (replyToEmail != null && !replyToEmail.isBlank()) {
-                mail.setReplyTo(new Email(replyToEmail));
-            }
+        sendMimeMail(to, subject, body, false, null, null);
+    }
 
-            Request request = new Request();
-            request.setMethod(Method.POST);
-            request.setEndpoint("mail/send");
-            request.setBody(mail.build());
-
-            Response response = ResilienceHelper.executeWithResilience(
-                    "sendgrid",
-                    "sendMail",
-                    3,
-                    300L,
-                    () -> {
-                        Response res = sendGrid.api(request);
-                        if (res.getStatusCode() >= 500) {
-                            throw new RuntimeException("SendGrid transient status " + res.getStatusCode());
-                        }
-                        return res;
-                    }
-            );
-            log.info("Email sent via SendGrid | status={}", response.getStatusCode());
-        } catch (Exception e) {
-            // Graceful degradation: log failure with MDC context without crashing caller flow
-            log.error("Email notification degraded (failed to send via SendGrid): {}", e.getMessage(), e);
-        }
+    @Override
+    public void sendHtmlMail(String to, String subject, String htmlBody) {
+        sendMimeMail(to, subject, htmlBody, true, null, null);
     }
 
     @Override
@@ -75,46 +44,66 @@ public class EmailNotificationServiceImpl implements EmailNotificationService {
             byte[] attachmentBytes,
             String fileName
     ) {
+        sendMimeMail(to, subject, body, false, attachmentBytes, fileName);
+    }
+
+    @Override
+    public void sendHtmlMailWithAttachment(
+            String to,
+            String subject,
+            String htmlBody,
+            byte[] attachmentBytes,
+            String fileName
+    ) {
+        sendMimeMail(to, subject, htmlBody, true, attachmentBytes, fileName);
+    }
+
+    private void sendMimeMail(
+            String to,
+            String subject,
+            String body,
+            boolean isHtml,
+            byte[] attachmentBytes,
+            String fileName
+    ) {
+        boolean hasAttachment = attachmentBytes != null && attachmentBytes.length > 0;
+        boolean hasInlineLogo = isHtml && body != null && body.contains("cid:qshopn-logo");
+        boolean isMultipart = hasAttachment || hasInlineLogo;
         try {
-            Email from = new Email(fromEmail);
-            Email toEmail = new Email(to);
-            Content content = new Content("text/plain", body);
-            Mail mail = new Mail(from, subject, toEmail, content);
-            if (replyToEmail != null && !replyToEmail.isBlank()) {
-                mail.setReplyTo(new Email(replyToEmail));
-            }
-
-            if (attachmentBytes != null && attachmentBytes.length > 0) {
-                Attachments attachment = new Attachments();
-                attachment.setContent(Base64.getEncoder().encodeToString(attachmentBytes));
-                attachment.setType("application/pdf");
-                attachment.setFilename(fileName);
-                attachment.setDisposition("attachment");
-                mail.addAttachments(attachment);
-            }
-
-            Request request = new Request();
-            request.setMethod(Method.POST);
-            request.setEndpoint("mail/send");
-            request.setBody(mail.build());
-
-            Response response = ResilienceHelper.executeWithResilience(
-                    "sendgrid",
-                    "sendMailWithAttachment",
+            ResilienceHelper.executeWithResilience(
+                    "smtp",
+                    hasAttachment ? "sendMailWithAttachment" : "sendMail",
                     3,
                     300L,
                     () -> {
-                        Response res = sendGrid.api(request);
-                        if (res.getStatusCode() >= 500) {
-                            throw new RuntimeException("SendGrid transient status " + res.getStatusCode());
+                        MimeMessage message = mailSender.createMimeMessage();
+                        MimeMessageHelper helper = new MimeMessageHelper(message, isMultipart, "UTF-8");
+                        helper.setFrom(fromEmail);
+                        helper.setTo(to);
+                        if (replyToEmail != null && !replyToEmail.isBlank()) {
+                            helper.setReplyTo(replyToEmail);
                         }
-                        return res;
+                        helper.setSubject(subject);
+                        helper.setText(body, isHtml);
+
+                        if (hasInlineLogo) {
+                            ClassPathResource logo = new ClassPathResource("static/qshopn.png");
+                            if (logo.exists()) {
+                                helper.addInline("qshopn-logo", logo, "image/png");
+                            }
+                        }
+
+                        if (hasAttachment && fileName != null) {
+                            helper.addAttachment(fileName, new ByteArrayResource(attachmentBytes));
+                        }
+
+                        mailSender.send(message);
+                        return null;
                     }
             );
-            log.info("Email with attachment sent via SendGrid | status={}", response.getStatusCode());
+            log.info("Email sent via SMTP | to={} | html={}", to, isHtml);
         } catch (Exception e) {
-            // Graceful degradation: log failure with MDC context without crashing caller flow
-            log.error("Email notification with attachment degraded (failed via SendGrid): {}", e.getMessage(), e);
+            log.error("Email notification degraded (failed to send via SMTP): {}", e.getMessage(), e);
         }
     }
 }

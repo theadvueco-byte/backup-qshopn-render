@@ -99,6 +99,19 @@ public class Shop {
 
 
     private String upiScreenshotPath;
+    @Column(name = "upi_screenshot_hash", length = 64)
+    private String upiScreenshotHash;
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "upi_verification_status", length = 30)
+    private VerificationStatus upiVerificationStatus;
+
+    @Column(name = "upi_verification_score")
+    private Integer upiVerificationScore;
+
+    @Column(name = "upi_verification_notes", length = 500)
+    private String upiVerificationNotes;
+
     private Boolean upiVerified;
 
     @Enumerated(EnumType.STRING)

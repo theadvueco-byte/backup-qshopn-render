@@ -10,9 +10,11 @@ import com.synix.uwait_backend.service.BillingService;
 import com.synix.uwait_backend.service.OrderService;
 import jakarta.transaction.Transactional;
 import lombok.RequiredArgsConstructor;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.*;
+import org.springframework.web.server.ResponseStatusException;
 
 import java.io.IOException;
 import java.time.LocalDate;
@@ -38,7 +40,9 @@ public class OwnerOrderController {
 
     @GetMapping
     public List<OwnerOrderSummaryResponse> list(Authentication auth) {
-
+        if (auth == null || !auth.isAuthenticated()) {
+            throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Authentication required");
+        }
 
         Shop shop = shopRepo.findByOwner_Email(auth.getName())
                 .orElseThrow(() -> new RuntimeException("Shop not found"));
@@ -48,10 +52,14 @@ public class OwnerOrderController {
 
     @GetMapping("/{orderId}")
     public OwnerOrderDetailsResponse getOrderDetails(
-            @PathVariable Long orderId,
+            @PathVariable String orderId,
             Authentication auth
     ) {
-        return orderService.getOwnerOrderDetails(orderId, auth.getName());
+        if (auth == null || !auth.isAuthenticated()) {
+            throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Authentication required");
+        }
+        Long resolvedId = orderService.resolveOrderId(orderId);
+        return orderService.getOwnerOrderDetails(resolvedId, auth.getName());
     }
 
     @GetMapping("/{id}/verify-payment")
@@ -70,6 +78,64 @@ public class OwnerOrderController {
         orderService.verifyPaymentByOwner(id);
         return ResponseEntity.ok(Map.of(
                 "message", "Payment verified and order confirmed"
+        ));
+    }
+
+    @PatchMapping("/{id}/reject-payment")
+    public ResponseEntity<?> rejectPayment(
+            @PathVariable Long id,
+            @RequestBody(required = false) Map<String, String> body
+    ) {
+        String reason = body != null ? body.get("reason") : null;
+        orderService.rejectPaymentByOwner(id, reason);
+        return ResponseEntity.ok(Map.of(
+                "message", "Payment screenshot rejected"
+        ));
+    }
+
+    @PatchMapping("/{id}/return/approve")
+    public ResponseEntity<?> approveReturn(
+            @PathVariable Long id,
+            @RequestBody(required = false) Map<String, Object> body
+    ) {
+        String responseMessage = body != null && body.get("responseMessage") != null
+                ? String.valueOf(body.get("responseMessage"))
+                : null;
+        boolean restoreStock = body == null || body.get("restoreStock") == null
+                || Boolean.parseBoolean(String.valueOf(body.get("restoreStock")));
+        boolean markResolved = body != null && body.get("markResolved") != null
+                && Boolean.parseBoolean(String.valueOf(body.get("markResolved")));
+
+        orderService.approveReturnByOwner(id, responseMessage, restoreStock, markResolved);
+        return ResponseEntity.ok(Map.of(
+                "message", markResolved
+                        ? "Return approved and paid amount marked resolved"
+                        : "Return approved and stock restored"
+        ));
+    }
+
+    @PatchMapping("/{id}/return/reject")
+    public ResponseEntity<?> rejectReturn(
+            @PathVariable Long id,
+            @RequestBody(required = false) Map<String, String> body
+    ) {
+        String responseMessage = body != null ? body.get("responseMessage") : null;
+        orderService.rejectReturnByOwner(id, responseMessage);
+        return ResponseEntity.ok(Map.of(
+                "message", "Return request rejected"
+        ));
+    }
+
+    @PatchMapping("/{id}/return/resolve")
+    public ResponseEntity<?> resolveReturnRefund(
+            @PathVariable Long id,
+            @RequestBody(required = false) Map<String, String> body
+    ) {
+        String refundRef = body != null ? body.get("refundRef") : null;
+        String responseMessage = body != null ? body.get("responseMessage") : null;
+        orderService.resolveReturnRefundByOwner(id, refundRef, responseMessage);
+        return ResponseEntity.ok(Map.of(
+                "message", "Paid amount returned and return marked resolved"
         ));
     }
 
@@ -102,6 +168,9 @@ public class OwnerOrderController {
 
         // 2️⃣ Mark order completed
         order.setStatus(OrderStatus.COMPLETED);
+        if (order.getCompletedAt() == null) {
+            order.setCompletedAt(java.time.LocalDateTime.now());
+        }
 
         orderRepo.save(order);
 

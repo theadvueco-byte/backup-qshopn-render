@@ -2,17 +2,27 @@ package com.synix.uwait_backend.config;
 
 import com.synix.uwait_backend.model.subscription.Subscription;
 import com.synix.uwait_backend.model.subscription.SubscriptionPlan;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
 @Component
 public class PlanConfig {
 
+    @Value("${app.subscription.price.retail:199}")
+    private double retailPrice;
+
+    @Value("${app.subscription.price.growth:299}")
+    private double growthPrice;
+
+    @Value("${app.subscription.price.business:1749}")
+    private double businessPrice;
+
     /* ================= PLAN AMOUNTS ================= */
     public double getPlanAmount(SubscriptionPlan plan) {
         return switch (plan) {
-            case RETAIL -> 199;
-            case GROWTH -> 299;
-            case BUSINESS -> 1749;
+            case RETAIL -> retailPrice;
+            case GROWTH -> growthPrice;
+            case BUSINESS -> businessPrice;
             case FREE_TRIAL -> 0;
         };
     }

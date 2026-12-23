@@ -8,6 +8,7 @@ import com.sendgrid.helpers.mail.Mail;
 import com.sendgrid.helpers.mail.objects.Email;
 import com.sendgrid.helpers.mail.objects.Personalization;
 import com.synix.uwait_backend.model.Order;
+import com.synix.uwait_backend.service.EmailNotificationService;
 import com.synix.uwait_backend.util.ResilienceHelper;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -55,13 +56,33 @@ public class EmailService {
     private String attachmentTemplateId;
 
 
-    private final SendGrid sendGrid;
+    @Value("${app.mail.provider:smtp}")
+    private String mailProvider;
 
-    public EmailService(SendGrid sendGrid) {
+    private final SendGrid sendGrid;
+    private final EmailNotificationService emailNotificationService;
+    private final EmailTemplateRenderer templateRenderer;
+
+    public EmailService(
+            SendGrid sendGrid,
+            EmailNotificationService emailNotificationService,
+            EmailTemplateRenderer templateRenderer
+    ) {
         this.sendGrid = sendGrid;
+        this.emailNotificationService = emailNotificationService;
+        this.templateRenderer = templateRenderer;
+    }
+
+    private boolean useSmtp() {
+        return !"sendgrid".equalsIgnoreCase(mailProvider);
     }
 
     public void sendOtp(String toEmail, String otp) throws IOException {
+        if (useSmtp()) {
+            String html = templateRenderer.render("otp.html", Map.of("otp", otp));
+            emailNotificationService.sendHtmlMail(toEmail, "Your Qshopn Verification Code", html);
+            return;
+        }
 
         Email from = new Email(fromEmail);
         Email to = new Email(toEmail);
@@ -113,6 +134,11 @@ public class EmailService {
 
 
     public void sendOwnerWelcome(String ownerEmail, String shopName) throws IOException {
+        if (useSmtp()) {
+            String html = templateRenderer.render("owner-welcome.html", Map.of("shopName", shopName));
+            emailNotificationService.sendHtmlMail(ownerEmail, "Welcome to Qshopn!", html);
+            return;
+        }
 
         sendTemplateEmail(
                 ownerEmail,
@@ -129,6 +155,18 @@ public class EmailService {
             String shopName,
             int daysLeft
     ) throws IOException {
+        if (useSmtp()) {
+            String html = templateRenderer.render(
+                    "subscription-alert.html",
+                    Map.of("ownerName", ownerName, "shopName", shopName, "daysLeft", daysLeft)
+            );
+            emailNotificationService.sendHtmlMail(
+                    ownerEmail,
+                    "Subscription Renewal Reminder - " + shopName,
+                    html
+            );
+            return;
+        }
 
         sendTemplateEmail(
                 ownerEmail,
@@ -160,6 +198,7 @@ public class EmailService {
         data.put("recipientName", recipientName);
         data.put("mainMessage", mainMessage);
         data.put("orderId", order.getId());
+        data.put("orderNumber", order.getFormattedOrderNumber());
         data.put("shopName", order.getShop().getShopName());
 
         // Optional fields
@@ -174,6 +213,12 @@ public class EmailService {
                 "extraMessage",
                 extraMessage != null ? extraMessage : ""
         );
+
+        if (useSmtp()) {
+            String html = templateRenderer.render("order-info.html", data);
+            emailNotificationService.sendHtmlMail(toEmail, subject, html);
+            return;
+        }
 
         sendTemplateEmail(
                 toEmail,
@@ -194,6 +239,28 @@ public class EmailService {
             String message,
             String response // nullable
     ) throws IOException {
+        if (useSmtp()) {
+            String responseBlock = (response != null && !response.isBlank())
+                    ? "<div style='padding:12px 16px;background:#ecfdf5;border:1px solid #a7f3d0;border-radius:8px;font-size:13px;color:#065f46;'>"
+                    + "<strong>Response:</strong><br/>" + EmailTemplateRenderer.escapeHtml(response) + "</div>"
+                    : "";
+            String html = templateRenderer.renderWithRawBlock(
+                    "support-ticket.html",
+                    Map.of(
+                            "recipientRole", recipientRole != null ? recipientRole : "User",
+                            "shopName", shopName != null ? shopName : "Qshopn",
+                            "issueType", issueType != null ? issueType : "Support",
+                            "message", message != null ? message : ""
+                    ),
+                    Map.of("responseBlock", responseBlock)
+            );
+            emailNotificationService.sendHtmlMail(
+                    toEmail,
+                    "Support Ticket Update - " + (shopName != null ? shopName : "Qshopn"),
+                    html
+            );
+            return;
+        }
 
         Map<String, Object> data = new HashMap<>();
         data.put("recipientRole", recipientRole);
@@ -224,6 +291,18 @@ public class EmailService {
             byte[] fileBytes,
             String fileName
     ) throws IOException {
+        if (useSmtp()) {
+            String html = templateRenderer.render(
+                    "attachment.html",
+                    Map.of(
+                            "title", title != null ? title : subject,
+                            "recipientName", recipientName != null ? recipientName : "Customer",
+                            "mainMessage", mainMessage != null ? mainMessage : ""
+                    )
+            );
+            emailNotificationService.sendHtmlMailWithAttachment(toEmail, subject, html, fileBytes, fileName);
+            return;
+        }
 
         if (attachmentTemplateId == null || attachmentTemplateId.isBlank()) {
             throw new IllegalStateException("SendGrid attachment template ID is not configured");
@@ -282,7 +361,21 @@ public class EmailService {
 
 
         String whatsappLink = "https://wa.me/91" + cleanPhone +
-                "?text=Hi%20I%20received%20your%20query.";;
+                "?text=Hi%20I%20received%20your%20query.";
+
+        if (useSmtp()) {
+            String html = templateRenderer.render(
+                    "contact-request.html",
+                    Map.of(
+                            "phone", phone,
+                            "message", message != null && !message.isBlank() ? message : "N/A",
+                            "formattedTime", formattedTime,
+                            "whatsappLink", whatsappLink
+                    )
+            );
+            emailNotificationService.sendHtmlMail("theadvue@qshopn.com", subject, html);
+            return;
+        }
 
 
 

@@ -16,5 +16,7 @@ public interface NotificationService {
 
     void createNotification(Shop shop, String title, String message);
 
+    void createNotification(Shop shop, String title, String message, String orderNumber);
+
     void deleteAllNotifications(Shop shop);
 }

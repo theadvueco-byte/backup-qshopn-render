@@ -10,6 +10,7 @@ import org.springframework.data.jpa.repository.Query;
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Optional;
+import java.util.UUID;
 
 public interface ShopRepository extends JpaRepository<Shop, Long> {
 
@@ -22,6 +23,8 @@ public interface ShopRepository extends JpaRepository<Shop, Long> {
 
     // Slug checks (optional if you still use slug)
     boolean existsBySlug(String slug);
+
+    boolean existsByUpiScreenshotHashAndIdNot(String upiScreenshotHash, UUID id);
 
     @Query("SELECT s FROM Shop s WHERE UPPER(s.publicCode) = UPPER(:code) AND s.active = true")
     Optional<Shop> findByPublicCodeAndActiveTrue(String code);

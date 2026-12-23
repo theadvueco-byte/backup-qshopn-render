@@ -3,9 +3,11 @@ package com.synix.uwait_backend.service;
 import com.synix.uwait_backend.config.QrCodeGenerator;
 import com.synix.uwait_backend.model.*;
 import com.synix.uwait_backend.repository.AdminRepository;
+import com.synix.uwait_backend.repository.PaymentProofAuditRepository;
 import com.synix.uwait_backend.repository.ShopRepository;
 import com.synix.uwait_backend.repository.UserRepository;
 import com.synix.uwait_backend.service.emailsend.EmailService;
+import com.synix.uwait_backend.util.PaymentImageValidator;
 import jakarta.transaction.Transactional;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
@@ -30,6 +32,8 @@ public class ShopOnboardingServiceImpl implements ShopOnboardingService{
     private final SubscriptionService subscriptionService;
    // private final EmailService emailService;
     private final FileStorageService fileStorageService;
+    private final PaymentImageValidator paymentImageValidator;
+    private final PaymentProofAuditRepository paymentProofAuditRepository;
     private static final String ALPHANUM = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
     private static final SecureRandom RANDOM = new SecureRandom();
 
@@ -200,16 +204,49 @@ public class ShopOnboardingServiceImpl implements ShopOnboardingService{
 
         Shop shop = getOrCreate(email);
 
-        if (screenshot != null && !screenshot.isEmpty()) {
-
-            if (shop.getUpiScreenshotPath() != null) {
-                fileStorageService.delete(shop.getUpiScreenshotPath());
-            }
-
-            shop.setUpiScreenshotPath(
-                    fileStorageService.store(screenshot, "upi-screenshots",shop.getPublicCode())
-            );
+        if (screenshot == null || screenshot.isEmpty()) {
+            throw new IllegalArgumentException("UPI verification screenshot is required");
         }
+
+        PaymentImageValidator.ValidationResult validation = paymentImageValidator.validate(
+                screenshot,
+                shop.getUpiId(),
+                shop.getShopName(),
+                null
+        );
+
+        if (!validation.isValid()) {
+            recordOnboardingAudit(shop, VerificationStatus.REJECTED, validation.getSha256Hash(), 0, validation.getErrorMessage());
+            throw new IllegalArgumentException(validation.getErrorMessage());
+        }
+
+        if (validation.getSha256Hash() != null
+                && shop.getId() != null
+                && shopRepository.existsByUpiScreenshotHashAndIdNot(validation.getSha256Hash(), shop.getId())) {
+            String dupReason = "Duplicate UPI verification screenshot already used by another shop";
+            recordOnboardingAudit(shop, VerificationStatus.REJECTED, validation.getSha256Hash(), 0, dupReason);
+            throw new IllegalArgumentException(dupReason);
+        }
+
+        if (shop.getUpiScreenshotPath() != null) {
+            fileStorageService.delete(shop.getUpiScreenshotPath());
+        }
+
+        shop.setUpiScreenshotPath(
+                fileStorageService.store(screenshot, "upi-screenshots", shop.getPublicCode())
+        );
+        shop.setUpiScreenshotHash(validation.getSha256Hash());
+        shop.setUpiVerificationStatus(validation.getStatus());
+        shop.setUpiVerificationScore(validation.getScore());
+        shop.setUpiVerificationNotes(validation.getNotes());
+
+        recordOnboardingAudit(
+                shop,
+                validation.getStatus(),
+                validation.getSha256Hash(),
+                validation.getScore(),
+                validation.getNotes()
+        );
 
         shop.setStatus(ShopStatus.UPI_VERIFICATION_PENDING);
         shopRepository.save(shop);
@@ -357,8 +394,29 @@ public class ShopOnboardingServiceImpl implements ShopOnboardingService{
         result.put("upiVerified", shop.getUpiVerified());
         result.put("upiId",shop.getUpiId());
         result.put("upiScreenshotUrl", shop.getUpiScreenshotPath());
+        result.put("upiVerificationStatus", shop.getUpiVerificationStatus());
+        result.put("upiVerificationScore", shop.getUpiVerificationScore());
+        result.put("upiVerificationNotes", shop.getUpiVerificationNotes());
         result.put("status", shop.getStatus());
 
         return result;
+    }
+
+    private void recordOnboardingAudit(
+            Shop shop,
+            VerificationStatus status,
+            String imageHash,
+            int score,
+            String notes
+    ) {
+        PaymentProofAudit audit = new PaymentProofAudit();
+        audit.setFlow(PaymentProofFlow.ONBOARDING);
+        audit.setStatus(status);
+        audit.setShopId(shop.getId());
+        audit.setShopName(shop.getShopName());
+        audit.setImageHash(imageHash);
+        audit.setScore(score);
+        audit.setNotes(notes);
+        paymentProofAuditRepository.save(audit);
     }
 }

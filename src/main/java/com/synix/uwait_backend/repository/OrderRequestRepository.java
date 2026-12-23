@@ -7,6 +7,7 @@ import com.synix.uwait_backend.model.RequestType;
 import org.springframework.data.jpa.repository.JpaRepository;
 
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 
 public interface OrderRequestRepository extends JpaRepository<OrderRequest, Long> {
@@ -34,4 +35,8 @@ public interface OrderRequestRepository extends JpaRepository<OrderRequest, Long
 
     // By order
     List<OrderRequest> findByOrder(Order order);
+
+    Optional<OrderRequest> findTopByOrderIdAndTypeOrderByCreatedAtDesc(Long orderId, RequestType type);
+
+    boolean existsByOrderIdAndTypeAndStatusIn(Long orderId, RequestType type, List<RequestStatus> statuses);
 }

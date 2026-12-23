@@ -3,6 +3,7 @@ package com.synix.uwait_backend.model;
 public enum RequestType {
     REFUND,
     QUERY,
-    CANCEL_REQUEST
+    CANCEL_REQUEST,
+    RETURN
 }
 

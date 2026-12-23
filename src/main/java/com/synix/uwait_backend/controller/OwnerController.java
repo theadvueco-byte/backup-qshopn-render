@@ -16,8 +16,10 @@ import com.synix.uwait_backend.model.subscription.SubscriptionStatus;
 import com.synix.uwait_backend.repository.ShopRepository;
 import com.synix.uwait_backend.repository.SubscriptionRepository;
 import com.synix.uwait_backend.repository.UserRepository;
+import com.synix.uwait_backend.dto.PromoValidateResponse;
 import com.synix.uwait_backend.service.OwnerService;
 import com.synix.uwait_backend.service.FileStorageService;
+import com.synix.uwait_backend.service.PromoCodeService;
 import com.synix.uwait_backend.service.ShopOnboardingService;
 import com.synix.uwait_backend.service.SubscriptionService;
 import lombok.RequiredArgsConstructor;
@@ -29,6 +31,7 @@ import org.springframework.web.bind.annotation.*;
 import org.springframework.web.multipart.MultipartFile;
 
 import java.io.IOException;
+import java.math.BigDecimal;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -43,6 +46,7 @@ public class OwnerController {
     private final SubscriptionService subscriptionService;
     private final UserRepository userRepository;
     private final ShopRepository shopRepo;
+    private final PromoCodeService promoCodeService;
     private final PlanConfig planConfig;
     private final ShopOnboardingService service;
     private final FileStorageService fileStorageService;
@@ -326,9 +330,26 @@ public class OwnerController {
 //        return ResponseEntity.ok(response);
 //    }
 
+    @PostMapping("/subscription/validate-promo")
+    public ResponseEntity<PromoValidateResponse> validateSubscriptionPromo(
+            @RequestParam SubscriptionPlan plan,
+            @RequestParam String promoCode,
+            Authentication auth
+    ) {
+        Double amount = planConfig.getPlanAmount(plan);
+        return ResponseEntity.ok(
+                promoCodeService.validateForSubscription(
+                        promoCode,
+                        BigDecimal.valueOf(amount),
+                        auth.getName()
+                )
+        );
+    }
+
     @PostMapping("/subscription/pay")
     public ResponseEntity<?> createSubscriptionPayment(
             @RequestParam SubscriptionPlan plan,
+            @RequestParam(required = false) String promoCode,
             Authentication auth
     ) throws RazorpayException {
 
@@ -336,6 +357,15 @@ public class OwnerController {
                 .orElseThrow();
 
         Double amount = planConfig.getPlanAmount(plan);
+        if (promoCode != null && !promoCode.isBlank()) {
+            PromoCodeService.PromoRedemptionResult redeemed = promoCodeService.redeemForSubscription(
+                    promoCode,
+                    BigDecimal.valueOf(amount),
+                    auth.getName(),
+                    null
+            );
+            amount = Math.max(1.0, BigDecimal.valueOf(amount).subtract(redeemed.appliedAmount()).doubleValue());
+        }
 
         PaymentResponse response =
                 subscriptionService.createSubscriptionPaymentLink(

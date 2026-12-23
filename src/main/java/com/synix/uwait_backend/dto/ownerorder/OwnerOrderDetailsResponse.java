@@ -11,6 +11,7 @@ import java.util.List;
 @Data
 public class OwnerOrderDetailsResponse {
     private Long orderId;
+    private String orderNumber;
 
     private String customerName;
     private String customerPhone;
@@ -22,6 +23,9 @@ public class OwnerOrderDetailsResponse {
 
     private BigDecimal subTotal;
     private BigDecimal orderDiscount;
+    private String couponCode;
+    private String giftCardCode;
+    private BigDecimal giftCardAmount;
     private BigDecimal deliveryCharge;
     private BigDecimal totalAmount;
 
@@ -32,8 +36,20 @@ public class OwnerOrderDetailsResponse {
     private String paymentScreenshotUrl;
 
     private LocalDateTime createdAt;
+    private LocalDateTime completedAt;
+
+    private String returnReason;
+    private LocalDateTime returnRequestedAt;
+    private LocalDateTime returnedAt;
+    private String returnRefundStatus;
+    private BigDecimal returnRefundAmount;
+    private String returnRefundRef;
+    private LocalDateTime returnResolvedAt;
+    private String returnRequestStatus;
+    private String returnOwnerResponse;
 
     private List<OrderItemResponse> items;
+    private List<OrderTimelineEventResponse> timeline;
 
     public OwnerOrderDetailsResponse(
             Long orderId,

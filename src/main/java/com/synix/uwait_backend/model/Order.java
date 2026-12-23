@@ -26,6 +26,9 @@ public class Order {
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
 
+    @Column(name = "order_number", length = 32, unique = true)
+    private String orderNumber;
+
     @Column(nullable = false, length = 100)
     private String customerName;
 
@@ -47,8 +50,14 @@ public class Order {
     private OrderStatus status;
 
     private BigDecimal subTotal;        // sum of items
-    private BigDecimal orderDiscount;  // central offer
+    private BigDecimal orderDiscount;  // central offer / coupon
     private String couponCode;         // optional
+
+    @Column(length = 32)
+    private String giftCardCode;
+
+    @Column(precision = 10, scale = 2)
+    private BigDecimal giftCardAmount;
 
     @Column(nullable = false, precision = 10, scale = 2)
     private BigDecimal totalAmount;
@@ -58,6 +67,19 @@ public class Order {
 
     @Column(name = "payment_screenshot", length = 1000)
     private String paymentScreenshot;
+
+    @Column(name = "payment_screenshot_hash", length = 64)
+    private String paymentScreenshotHash;
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "verification_status", length = 30)
+    private VerificationStatus verificationStatus;
+
+    @Column(name = "verification_score")
+    private Integer verificationScore;
+
+    @Column(name = "verification_notes", length = 500)
+    private String verificationNotes;
 
     @ManyToOne(fetch = FetchType.EAGER, optional = false)
     @JoinColumn(name = "shop_id", nullable = false)
@@ -69,6 +91,28 @@ public class Order {
 
     @Column(length = 300)
     private String cancelReason;
+
+    @Column(name = "return_reason", length = 300)
+    private String returnReason;
+
+    @Column(name = "return_requested_at")
+    private LocalDateTime returnRequestedAt;
+
+    @Column(name = "returned_at")
+    private LocalDateTime returnedAt;
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "return_refund_status", length = 30)
+    private ReturnRefundStatus returnRefundStatus;
+
+    @Column(name = "return_refund_amount", precision = 10, scale = 2)
+    private BigDecimal returnRefundAmount;
+
+    @Column(name = "return_refund_ref", length = 100)
+    private String returnRefundRef;
+
+    @Column(name = "return_resolved_at")
+    private LocalDateTime returnResolvedAt;
 
     @OneToMany(
             mappedBy = "order",
@@ -83,8 +127,17 @@ public class Order {
     @Column(nullable = false, updatable = false)
     private LocalDateTime createdAt;
 
-    @Column(nullable = false, updatable = false)
     private LocalDateTime completedAt;
+
+    @Transient
+    public String getFormattedOrderNumber() {
+        if (this.orderNumber != null && !this.orderNumber.isBlank()) {
+            return this.orderNumber;
+        }
+        LocalDateTime dt = this.createdAt != null ? this.createdAt : LocalDateTime.now();
+        long seq = this.id != null ? this.id : 0L;
+        return String.format("%04d-%02d-%05d", dt.getYear(), dt.getMonthValue(), seq);
+    }
 
     @PrePersist
     protected void onCreate() {

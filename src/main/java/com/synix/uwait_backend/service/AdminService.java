@@ -49,5 +49,7 @@ public interface AdminService {
     PaymentModeResponse getShopPaymentModes(String shopId);
 
     List<OrderVsRevenueResponse> getOrdersVsRevenue(String shopId);
+
+    Map<String, Object> getPaymentVerificationStats();
 }
 

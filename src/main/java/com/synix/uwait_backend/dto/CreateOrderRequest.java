@@ -26,4 +26,8 @@ public class CreateOrderRequest {
     @NotEmpty(message = "Order must contain at least one item")
     @Valid
     private List<CreateOrderItemRequest> items;
+
+    private String couponCode;
+
+    private String giftCardCode;
 }

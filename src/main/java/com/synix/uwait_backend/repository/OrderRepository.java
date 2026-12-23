@@ -33,9 +33,18 @@ public interface OrderRepository extends JpaRepository<Order, Long> {
 
     Optional<Order> findByIdAndShop(Long id, Shop shop);
 
+    Optional<Order> findByOrderNumber(String orderNumber);
+
+    Optional<Order> findTopByOrderNumberStartingWithOrderByIdDesc(String prefix);
+
+    long countByOrderNumberStartingWith(String prefix);
+
+    boolean existsByPaymentScreenshotHashAndIdNot(String paymentScreenshotHash, Long id);
+
     @Query("""
 SELECT new com.synix.uwait_backend.dto.ownerorder.OwnerOrderSummaryResponse(
     o.id,
+    o.orderNumber,
     o.customerName,
     o.customerPhone,
     o.paymentMode,
@@ -101,6 +110,19 @@ ORDER BY o.createdAt DESC
             LocalDateTime end
     );
 
+    @Query("""
+SELECT COUNT(o)
+FROM Order o
+WHERE o.shop = :shop
+AND o.status = 'COMPLETED'
+AND COALESCE(o.completedAt, o.createdAt) BETWEEN :start AND :end
+""")
+    long countCompletedBetween(
+            @Param("shop") Shop shop,
+            @Param("start") LocalDateTime start,
+            @Param("end") LocalDateTime end
+    );
+
 
     @Query("""
 SELECT DATE(o.createdAt), COUNT(o)
@@ -133,7 +155,7 @@ SELECT COALESCE(SUM(o.totalAmount), 0)
 FROM Order o
 WHERE o.shop = :shop
 AND o.status = 'COMPLETED'
-AND o.createdAt BETWEEN :start AND :end
+AND COALESCE(o.completedAt, o.createdAt) BETWEEN :start AND :end
 """)
     BigDecimal sumSalesBetween(
             @Param("shop") Shop shop,

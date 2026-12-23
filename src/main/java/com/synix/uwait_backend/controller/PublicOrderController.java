@@ -112,6 +112,7 @@ public class PublicOrderController {
 
         return ResponseEntity.ok(Map.of(
                 "orderId", savedOrder.getId(),
+                "orderNumber", savedOrder.getFormattedOrderNumber(),
                 "message", "Order placed successfully"
         ));
     }
@@ -151,12 +152,45 @@ public class PublicOrderController {
     }
 
 
+    @PostMapping("/{code}/{id}/return")
+    public ResponseEntity<?> requestReturn(
+            @PathVariable Long id,
+            @RequestBody CancelOrderRequest request
+    ) {
+        orderService.requestReturnByCustomer(
+                id,
+                request.getEmail(),
+                request.getReason()
+        );
+
+        return ResponseEntity.ok(Map.of(
+                "message", "Return request submitted successfully"
+        ));
+    }
+
+    @PostMapping("/{code}/order-track/request-otp")
+    public ResponseEntity<?> requestOrderTrackOtp(@RequestBody Map<String, String> body) {
+        Long orderId = orderService.resolveOrderId(body.get("orderId"));
+        String email = body.get("email");
+        orderService.sendOrderTrackOtp(orderId, email);
+        return ResponseEntity.ok(Map.of("message", "OTP sent to your registered email"));
+    }
+
+    @PostMapping("/{code}/order-track/verify-otp")
+    public ResponseEntity<?> verifyOrderTrackOtp(@RequestBody Map<String, String> body) {
+        Long orderId = orderService.resolveOrderId(body.get("orderId"));
+        String email = body.get("email");
+        String otp = body.get("otp");
+        return ResponseEntity.ok(orderService.verifyOrderTrackOtp(orderId, email, otp));
+    }
+
     @GetMapping("/{code}/order-status")
     public ResponseEntity<?> getOrderStatus(
-            @RequestParam Long orderId,
+            @RequestParam String orderId,
             @RequestParam String email
     ) {
-        return ResponseEntity.ok(orderService.getPublicOrderStatus(orderId, email));
+        Long resolvedId = orderService.resolveOrderId(orderId);
+        return ResponseEntity.ok(orderService.getPublicOrderStatus(resolvedId, email));
     }
 
 

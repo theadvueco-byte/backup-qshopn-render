@@ -32,6 +32,7 @@ public class AdminServiceImpl implements AdminService{
     private final SubscriptionRepository subscriptionRepo;
     private final PlanConfig planConfig;
     private final SubscriptionRequestRepository subscriptionRequestRepo;
+    private final PaymentProofAuditRepository paymentProofAuditRepo;
 
 
     @Override
@@ -506,6 +507,73 @@ public class AdminServiceImpl implements AdminService{
                 ))
 
                 .toList();
+    }
+
+    @Override
+    public Map<String, Object> getPaymentVerificationStats() {
+        long total = paymentProofAuditRepo.count();
+        long autoVerified = paymentProofAuditRepo.countByStatus(VerificationStatus.AUTO_VERIFIED);
+        long manuallyApproved = paymentProofAuditRepo.countByStatus(VerificationStatus.MANUALLY_APPROVED);
+        long pendingReview = paymentProofAuditRepo.countByStatus(VerificationStatus.PENDING_REVIEW);
+        long rejected = paymentProofAuditRepo.countByStatus(VerificationStatus.REJECTED);
+
+        Map<String, Object> summary = new HashMap<>();
+        summary.put("totalSubmitted", total);
+        summary.put("autoVerified", autoVerified);
+        summary.put("manuallyApproved", manuallyApproved);
+        summary.put("pendingReview", pendingReview);
+        summary.put("rejected", rejected);
+        summary.put("autoVerifyRate", pct(autoVerified, total));
+        summary.put("manualApprovalRate", pct(manuallyApproved, total));
+        summary.put("pendingRate", pct(pendingReview, total));
+        summary.put("rejectionRate", pct(rejected, total));
+        summary.put("overallPassRate", pct(autoVerified + manuallyApproved, total));
+
+        Map<String, Object> response = new HashMap<>();
+        response.put("summary", summary);
+        response.put("orderFlow", buildFlowStats(PaymentProofFlow.ORDER));
+        response.put("onboardingFlow", buildFlowStats(PaymentProofFlow.ONBOARDING));
+        response.put("recentAudits", paymentProofAuditRepo.findTop20ByOrderByCreatedAtDesc()
+                .stream()
+                .limit(10)
+                .map(a -> {
+                    Map<String, Object> row = new HashMap<>();
+                    row.put("id", a.getId());
+                    row.put("flow", a.getFlow().name());
+                    row.put("status", a.getStatus().name());
+                    row.put("shopName", a.getShopName());
+                    row.put("orderId", a.getOrderId());
+                    row.put("score", a.getScore());
+                    row.put("notes", a.getNotes());
+                    row.put("createdAt", a.getCreatedAt());
+                    return row;
+                })
+                .toList());
+        return response;
+    }
+
+    private Map<String, Object> buildFlowStats(PaymentProofFlow flow) {
+        long total = paymentProofAuditRepo.countByFlow(flow);
+        long autoVerified = paymentProofAuditRepo.countByFlowAndStatus(flow, VerificationStatus.AUTO_VERIFIED);
+        long manuallyApproved = paymentProofAuditRepo.countByFlowAndStatus(flow, VerificationStatus.MANUALLY_APPROVED);
+        long pendingReview = paymentProofAuditRepo.countByFlowAndStatus(flow, VerificationStatus.PENDING_REVIEW);
+        long rejected = paymentProofAuditRepo.countByFlowAndStatus(flow, VerificationStatus.REJECTED);
+
+        Map<String, Object> map = new HashMap<>();
+        map.put("total", total);
+        map.put("autoVerified", autoVerified);
+        map.put("manuallyApproved", manuallyApproved);
+        map.put("pendingReview", pendingReview);
+        map.put("rejected", rejected);
+        map.put("passRate", pct(autoVerified + manuallyApproved, total));
+        map.put("rejectionRate", pct(rejected, total));
+        map.put("pendingRate", pct(pendingReview, total));
+        return map;
+    }
+
+    private double pct(long part, long total) {
+        if (total <= 0) return 0.0;
+        return Math.round((part * 1000.0) / total) / 10.0;
     }
 
 }

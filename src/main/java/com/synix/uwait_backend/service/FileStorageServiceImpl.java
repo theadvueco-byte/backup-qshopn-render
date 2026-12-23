@@ -14,6 +14,9 @@ import software.amazon.awssdk.services.s3.S3Client;
 import software.amazon.awssdk.services.s3.model.DeleteObjectRequest;
 import software.amazon.awssdk.services.s3.model.PutObjectRequest;
 
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.Paths;
 import java.util.Map;
 
 @Service
@@ -101,28 +104,46 @@ public class FileStorageServiceImpl implements FileStorageService {
 
     @Override
     public String storePaymentScreenshot(MultipartFile file, Long orderId) {
+        if (file == null || file.isEmpty()) {
+            throw new IllegalArgumentException("File is empty");
+        }
 
         try {
-            if (file == null || file.isEmpty()) {
-                throw new IllegalArgumentException("File is empty");
-            }
-
+            byte[] bytes = file.getBytes();
             String key = "payments/order_" + orderId;
 
-            PutObjectRequest request = PutObjectRequest.builder()
-                    .bucket(bucket)
-                    .key(key)
-                    .contentType(file.getContentType())
-                    .build();
+            try {
+                PutObjectRequest request = PutObjectRequest.builder()
+                        .bucket(bucket)
+                        .key(key)
+                        .contentType(file.getContentType())
+                        .build();
 
-            s3Client.putObject(
-                    request,
-                    RequestBody.fromInputStream(file.getInputStream(), file.getSize())
-            );
+                s3Client.putObject(
+                        request,
+                        RequestBody.fromBytes(bytes)
+                );
 
-            return publicUrl + "/" + key;
+                return publicUrl + "/" + key;
+            } catch (Exception s3Ex) {
+                log.warn("R2/S3 payment screenshot upload failed for orderId={}; falling back to local uploads: {}",
+                        orderId, s3Ex.getMessage());
 
+                String originalName = file.getOriginalFilename();
+                String ext = (originalName != null && originalName.contains("."))
+                        ? originalName.substring(originalName.lastIndexOf("."))
+                        : ".png";
+                String filename = "order_" + orderId + ext;
+
+                Path dir = Paths.get("uploads", "payments");
+                Files.createDirectories(dir);
+                Path filePath = dir.resolve(filename);
+                Files.write(filePath, bytes);
+
+                return "/uploads/payments/" + filename;
+            }
         } catch (Exception e) {
+            log.error("Payment screenshot upload failed for orderId={}: {}", orderId, e.getMessage(), e);
             throw new RuntimeException("Payment screenshot upload failed", e);
         }
     }

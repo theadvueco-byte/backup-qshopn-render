@@ -20,6 +20,7 @@ public interface ProductRepository extends JpaRepository<Product, Long> {
             Long categoryId
     );
     long countByShopId(UUID shopId);
+    long countByShopIdAndActiveTrue(UUID shopId);
     Product findByIdAndShopId(Long id, UUID shopId);
 
     Product findByNameAndShop(String productName, Shop shop);
