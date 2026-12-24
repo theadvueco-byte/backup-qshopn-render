@@ -14,7 +14,16 @@ public class OwnerOrderSummaryResponse {
 
 
     public OwnerOrderSummaryResponse(Long orderId, String customerName, String customerPhone, PaymentMode paymentMode, OrderStatus status, BigDecimal totalAmount, LocalDateTime createdAt) {
+        this(orderId, null, customerName, customerPhone, paymentMode, status, totalAmount, createdAt);
+    }
+
+    public OwnerOrderSummaryResponse(Long orderId, String orderNumber, String customerName, String customerPhone, PaymentMode paymentMode, OrderStatus status, BigDecimal totalAmount, LocalDateTime createdAt) {
         this.orderId = orderId;
+        this.orderNumber = (orderNumber != null && !orderNumber.isBlank())
+                ? orderNumber
+                : (createdAt != null && orderId != null
+                    ? String.format("%04d-%02d-%05d", createdAt.getYear(), createdAt.getMonthValue(), orderId)
+                    : null);
         this.customerName = customerName;
         this.customerPhone = customerPhone;
         this.paymentMode = paymentMode;
@@ -24,6 +33,7 @@ public class OwnerOrderSummaryResponse {
     }
 
     private Long orderId;
+    private String orderNumber;
     private String customerName;
     private String customerPhone;
     private PaymentMode paymentMode;

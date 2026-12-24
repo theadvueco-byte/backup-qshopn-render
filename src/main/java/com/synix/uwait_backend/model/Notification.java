@@ -30,9 +30,14 @@ public class Notification {
     }
 
     private Boolean isRead = false;  // Default unread
+    @Column(name = "is_deleted")
+    private Boolean isDeleted = false;  // Soft-delete flag
     private LocalDateTime createdAt = LocalDateTime.now();
 
     private String sentBy = "SYSTEM";
+
+    @Column(name = "order_number", length = 32)
+    private String orderNumber;
 
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "shop_id")

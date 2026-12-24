@@ -24,7 +24,7 @@ public class SubscriptionGuardServiceImpl implements SubscriptionGuardService{
         Subscription sub = subscriptionRepo.findByShopId(shop.getId())
                 .orElseThrow(() -> new RuntimeException("No active subscription"));
 
-        long count = productRepo.countByShopId(shop.getId());
+        long count = productRepo.countByShopIdAndActiveTrue(shop.getId());
 
         if (count >= sub.getProductLimit()) {
             throw new RuntimeException(

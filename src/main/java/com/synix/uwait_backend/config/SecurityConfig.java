@@ -66,7 +66,7 @@ public class SecurityConfig {
                         .hasRole("ADMIN")
 
                         // SHOP / CLIENT ONLY
-                        .requestMatchers("/api/owner/**")
+                        .requestMatchers("/api/owner/**", "/owner/**")
                         .hasRole("CLIENT")
 
                         // AUTHENTICATED

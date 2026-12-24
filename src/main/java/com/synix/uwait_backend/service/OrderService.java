@@ -20,6 +20,12 @@ public interface OrderService {
 
      Map<String, Object> getPublicOrderStatus(Long orderId, String email);
 
+    Long resolveOrderId(String orderIdentifier);
+
+    void sendOrderTrackOtp(Long orderId, String email);
+
+    Map<String, Object> verifyOrderTrackOtp(Long orderId, String email, String otp);
+
 
     /* ================ PLACE ORDER ================= */
      Order placeOrder(String publicCode, CreateOrderRequest order, PaymentMode paymentMode) throws IOException;
@@ -31,6 +37,8 @@ public interface OrderService {
     void confirmPayment(Long orderId, MultipartFile screenshot) throws IOException;
 
     void verifyPaymentByOwner(Long orderId) throws IOException;
+
+    void rejectPaymentByOwner(Long orderId, String reason);
 
     void markOutForDelivery(Long orderId) throws IOException;
 
@@ -59,4 +67,12 @@ public interface OrderService {
     PaymentVerificationResponse getPaymentVerificationDetails(Long id, String name);
 
     OwnerOrderDetailsResponse getOwnerOrderDetails(Long orderId, String name);
+
+    void requestReturnByCustomer(Long orderId, String email, String reason);
+
+    void approveReturnByOwner(Long orderId, String responseMessage, boolean restoreStock, boolean markResolved);
+
+    void rejectReturnByOwner(Long orderId, String responseMessage);
+
+    void resolveReturnRefundByOwner(Long orderId, String refundRef, String responseMessage);
 }

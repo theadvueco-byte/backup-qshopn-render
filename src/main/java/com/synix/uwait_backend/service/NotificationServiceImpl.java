@@ -15,43 +15,59 @@ public class NotificationServiceImpl implements NotificationService{
 
     private final NotificationRepository notificationRepo;
 
-    // Get all notifications for shop
+    // Get all active (non-deleted) notifications for shop
     @Override
     public List<Notification> getNotifications(Shop shop) {
-        return notificationRepo.findByShopOrderByCreatedAtDesc(shop);
+        return notificationRepo.findActiveByShop(shop);
     }
 
-    // Mark as read
+    // Mark as read and soft-delete from the panel
     @Override
     @Transactional
     public void markAsRead(Long notificationId) {
         Notification notification = notificationRepo.findById(notificationId)
                 .orElseThrow(() -> new RuntimeException("Notification not found"));
         notification.setRead(true);
-        notificationRepo.deleteById(notificationId);
+        notification.setIsDeleted(true);
         notificationRepo.save(notification);
     }
 
-    // Delete notification
+    // Soft-delete notification
     @Override
+    @Transactional
     public void deleteNotification(Long notificationId) {
-        notificationRepo.deleteById(notificationId);
+        Notification notification = notificationRepo.findById(notificationId)
+                .orElseThrow(() -> new RuntimeException("Notification not found"));
+        notification.setRead(true);
+        notification.setIsDeleted(true);
+        notificationRepo.save(notification);
     }
 
     // Create notification
     @Override
     public void createNotification(Shop shop, String title, String message) {
+        createNotification(shop, title, message, null);
+    }
+
+    @Override
+    public void createNotification(Shop shop, String title, String message, String orderNumber) {
         Notification notification = new Notification();
         notification.setShop(shop);
         notification.setTitle(title);
         notification.setMessage(message);
+        notification.setOrderNumber(orderNumber);
 
         notificationRepo.save(notification);
     }
 
     @Override
+    @Transactional
     public void deleteAllNotifications(Shop shop) {
-        List<Notification> notifications = notificationRepo.findByShopOrderByCreatedAtDesc(shop);
-        notificationRepo.deleteAll(notifications);
+        List<Notification> notifications = notificationRepo.findActiveByShop(shop);
+        notifications.forEach(n -> {
+            n.setRead(true);
+            n.setIsDeleted(true);
+        });
+        notificationRepo.saveAll(notifications);
     }
 }

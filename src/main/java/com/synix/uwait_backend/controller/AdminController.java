@@ -471,4 +471,9 @@ public class AdminController {
         return adminService.getOrdersVsRevenue(shopId);
     }
 
+    @GetMapping("/verifications/stats")
+    public ResponseEntity<Map<String, Object>> getPaymentVerificationStats() {
+        return ResponseEntity.ok(adminService.getPaymentVerificationStats());
+    }
+
 }

@@ -41,6 +41,12 @@ public class SubscriptionServiceImpl implements SubscriptionService{
     @Value("${razorpay.api.secret}")
     private String apiSecretKey;
 
+    @Value("${app.frontend-url:http://localhost:5173}")
+    private String frontendUrl;
+
+    @Value("${app.payment-fallback:http://localhost:5173/owner/subscription/callback}")
+    private String paymentFallbackUrl;
+
     private final SubscriptionRepository subscriptionRepo;
     private final ShopRepository shopRepo;
     private final PlanConfig planConfig;
@@ -129,10 +135,11 @@ public class SubscriptionServiceImpl implements SubscriptionService{
         customer.put("email", shop.getOwnerEmail());
 
         request.put("customer", customer);
-        request.put("callback_url",
-                "http://qshopn.com/owner/subscription/callback");
-//        request.put("callback_url",
-//                "http://localhost:5173/owner/subscription/callback");
+        String callbackUrl = (paymentFallbackUrl == null || paymentFallbackUrl.isBlank())
+                ? ((frontendUrl == null || frontendUrl.isBlank() ? "http://localhost:5173" : frontendUrl.replaceAll("/+$", ""))
+                    + "/owner/subscription/callback")
+                : paymentFallbackUrl.trim();
+        request.put("callback_url", callbackUrl);
 
 
         PaymentLink link = razorpay.paymentLink.create(request);

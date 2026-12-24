@@ -4,24 +4,31 @@ import com.synix.uwait_backend.dto.CreateOrderItemRequest;
 import com.synix.uwait_backend.dto.CreateOrderRequest;
 import com.synix.uwait_backend.dto.ProductResponse;
 import com.synix.uwait_backend.dto.ownerorder.OrderItemResponse;
+import com.synix.uwait_backend.dto.ownerorder.OrderTimelineEventResponse;
 import com.synix.uwait_backend.dto.ownerorder.OwnerOrderDetailsResponse;
 import com.synix.uwait_backend.dto.ownerorder.PaymentVerificationResponse;
 import com.synix.uwait_backend.model.*;
 import com.synix.uwait_backend.model.subscription.Subscription;
 import com.synix.uwait_backend.repository.*;
 import com.synix.uwait_backend.service.emailsend.EmailService;
+import com.synix.uwait_backend.util.PaymentImageValidator;
 import jakarta.transaction.Transactional;
 import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Service;
 import org.springframework.web.multipart.MultipartFile;
 
 import java.io.IOException;
 import java.math.BigDecimal;
+import java.security.SecureRandom;
 import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 
 @Service
 @RequiredArgsConstructor
@@ -36,9 +43,179 @@ public class OrderServiceImpl implements OrderService{
     private final  SubscriptionGuardService subscriptionGuard;
     private final NotificationService notificationService;
     private final StockHistoryRepository stockHistoryRepo;
+    private final PromoCodeService promoCodeService;
+    private final PaymentImageValidator paymentImageValidator;
+    private final PaymentProofAuditRepository paymentProofAuditRepo;
+    private final OrderTimelineEventRepository timelineRepo;
 
     //smtp email service
 private final EmailNotificationService emailNotificationService;
+
+    private void recordTimeline(Order order, String eventType, String title, String description, String actor) {
+        if (order == null || order.getId() == null) return;
+        OrderTimelineEvent ev = new OrderTimelineEvent();
+        ev.setOrder(order);
+        ev.setEventType(eventType);
+        ev.setTitle(title);
+        ev.setDescription(description);
+        ev.setActor(actor != null ? actor : "System");
+        timelineRepo.save(ev);
+
+        if (order.getShop() != null && !"ORDER_PLACED".equals(eventType)) {
+            String orderNo = order.getFormattedOrderNumber();
+            String msg = "Order #" + orderNo
+                    + (description != null && !description.isBlank() ? " — " + description : "");
+            notificationService.createNotification(order.getShop(), title, msg, orderNo);
+        }
+    }
+
+    private List<OrderTimelineEventResponse> buildOrderTimeline(Order order) {
+        List<OrderTimelineEvent> events = timelineRepo.findByOrderIdOrderByCreatedAtAscIdAsc(order.getId());
+        if (!events.isEmpty()) {
+            return events.stream()
+                    .map(e -> new OrderTimelineEventResponse(
+                            e.getEventType(),
+                            e.getTitle(),
+                            e.getDescription(),
+                            e.getActor(),
+                            e.getCreatedAt()
+                    ))
+                    .toList();
+        }
+
+        List<OrderTimelineEventResponse> fallback = new ArrayList<>();
+        if (order.getCreatedAt() != null) {
+            fallback.add(new OrderTimelineEventResponse(
+                    "ORDER_PLACED",
+                    "Order Placed",
+                    "Payment Mode: " + order.getPaymentMode(),
+                    "Customer",
+                    order.getCreatedAt()
+            ));
+        }
+        if (order.getCompletedAt() != null) {
+            fallback.add(new OrderTimelineEventResponse(
+                    "COMPLETED",
+                    "Order Completed",
+                    "Order delivered and completed",
+                    "Shop Owner",
+                    order.getCompletedAt()
+            ));
+        }
+        if (order.getReturnRequestedAt() != null) {
+            fallback.add(new OrderTimelineEventResponse(
+                    "RETURN_REQUESTED",
+                    "Return Requested",
+                    order.getReturnReason(),
+                    "Customer",
+                    order.getReturnRequestedAt()
+            ));
+        }
+        if (order.getReturnedAt() != null) {
+            fallback.add(new OrderTimelineEventResponse(
+                    "RETURN_APPROVED",
+                    "Return Approved",
+                    "Order marked as returned",
+                    "Shop Owner",
+                    order.getReturnedAt()
+            ));
+        }
+        if (order.getReturnResolvedAt() != null) {
+            fallback.add(new OrderTimelineEventResponse(
+                    "REFUND_RESOLVED",
+                    "Refund Resolved",
+                    order.getReturnRefundRef() != null ? "Ref: " + order.getReturnRefundRef() : "Paid amount returned",
+                    "Shop Owner",
+                    order.getReturnResolvedAt()
+            ));
+        }
+        return fallback;
+    }
+
+    @Value("${order.return.window-days:7}")
+    private int returnWindowDays;
+
+    private record TrackOtpEntry(String otp, LocalDateTime expiresAt) {}
+    private final Map<String, TrackOtpEntry> trackOtpStore = new ConcurrentHashMap<>();
+    private final SecureRandom otpRandom = new SecureRandom();
+
+    private String buildTrackOtpKey(Long orderId, String email) {
+        return orderId + ":" + email.trim().toLowerCase();
+    }
+
+    @Override
+    public void sendOrderTrackOtp(Long orderId, String email) {
+        if (orderId == null || email == null || email.isBlank()) {
+            throw new RuntimeException("Order ID and email are required");
+        }
+
+        Order order = orderRepo.findById(orderId)
+                .orElseThrow(() -> new RuntimeException("Order not found"));
+
+        if (order.getCustomerEmail() == null || !order.getCustomerEmail().equalsIgnoreCase(email.trim())) {
+            throw new RuntimeException("Email does not match order");
+        }
+
+        String otp = String.valueOf(100000 + otpRandom.nextInt(900000));
+        trackOtpStore.put(
+                buildTrackOtpKey(orderId, email),
+                new TrackOtpEntry(otp, LocalDateTime.now().plusMinutes(5))
+        );
+
+        String shopName = order.getShop() != null ? order.getShop().getShopName() : "Qshopn";
+        String displayOrderNo = order.getFormattedOrderNumber();
+        emailNotificationService.sendMail(
+                order.getCustomerEmail(),
+                shopName + " - Order Tracking OTP (#" + displayOrderNo + ")",
+                "Your OTP to track Order #" + displayOrderNo + " is: " + otp + "\n\nThis OTP is valid for 5 minutes."
+        );
+    }
+
+    @Override
+    public Long resolveOrderId(String orderIdentifier) {
+        if (orderIdentifier == null || orderIdentifier.isBlank()) {
+            throw new RuntimeException("Order ID is required");
+        }
+        String trimmed = orderIdentifier.trim();
+        if (trimmed.matches("\\d+")) {
+            return Long.parseLong(trimmed);
+        }
+        return orderRepo.findByOrderNumber(trimmed)
+                .map(Order::getId)
+                .orElseGet(() -> {
+                    // Fallback for legacy orders formatted as YYYY-MM-NNNNN
+                    if (trimmed.matches("\\d{4}-\\d{2}-\\d+")) {
+                        String tail = trimmed.substring(trimmed.lastIndexOf('-') + 1);
+                        return Long.parseLong(tail);
+                    }
+                    throw new RuntimeException("Order not found");
+                });
+    }
+
+    @Override
+    public Map<String, Object> verifyOrderTrackOtp(Long orderId, String email, String otp) {
+        if (orderId == null || email == null || email.isBlank() || otp == null || otp.isBlank()) {
+            throw new RuntimeException("Order ID, email, and OTP are required");
+        }
+
+        String key = buildTrackOtpKey(orderId, email);
+        TrackOtpEntry entry = trackOtpStore.get(key);
+        if (entry == null) {
+            throw new RuntimeException("OTP not requested or expired. Please request a new OTP.");
+        }
+
+        if (LocalDateTime.now().isAfter(entry.expiresAt())) {
+            trackOtpStore.remove(key);
+            throw new RuntimeException("OTP expired. Please request a new OTP.");
+        }
+
+        if (!entry.otp().equals(otp.trim())) {
+            throw new RuntimeException("Invalid OTP");
+        }
+
+        trackOtpStore.remove(key);
+        return getPublicOrderStatus(orderId, email.trim());
+    }
 
     /* ================= PUBLIC PRODUCTS ================= */
     @Override
@@ -80,15 +257,36 @@ private final EmailNotificationService emailNotificationService;
             throw new RuntimeException("Email does not match order");
         }
 
-        return Map.of(
-                "orderId", order.getId(),
-                "status", order.getStatus(),
-                "paymentMode",order.getPaymentMode(),
-                "shopName", order.getShop().getShopName(),
-                "totalAmount", order.getTotalAmount(),
-                "createdAt", order.getCreatedAt(),
-                "lastUpdated", order.getCreatedAt()
-        );
+        Map<String, Object> result = new HashMap<>();
+        result.put("orderId", order.getId());
+        result.put("orderNumber", order.getFormattedOrderNumber());
+        result.put("status", order.getStatus());
+        result.put("paymentMode", order.getPaymentMode());
+        result.put("shopName", order.getShop().getShopName());
+        result.put("totalAmount", order.getTotalAmount());
+        result.put("createdAt", order.getCreatedAt());
+        result.put("completedAt", order.getCompletedAt());
+        result.put("lastUpdated", order.getReturnedAt() != null
+                ? order.getReturnedAt()
+                : order.getCompletedAt() != null ? order.getCompletedAt() : order.getCreatedAt());
+        result.put("returnWindowDays", returnWindowDays);
+        result.put("returnReason", order.getReturnReason());
+        result.put("returnRequestedAt", order.getReturnRequestedAt());
+        result.put("returnedAt", order.getReturnedAt());
+        result.put("returnRefundStatus", order.getReturnRefundStatus() != null ? order.getReturnRefundStatus().name() : null);
+        result.put("returnRefundAmount", order.getReturnRefundAmount());
+        result.put("returnRefundRef", order.getReturnRefundRef());
+        result.put("returnResolvedAt", order.getReturnResolvedAt());
+
+        orderRequestRepo.findTopByOrderIdAndTypeOrderByCreatedAtDesc(order.getId(), RequestType.RETURN)
+                .ifPresent(req -> {
+                    result.put("returnRequestStatus", req.getStatus().name());
+                    result.put("returnOwnerResponse", req.getOwnerResponse());
+                });
+
+        result.put("timeline", buildOrderTimeline(order));
+
+        return result;
     }
 
 
@@ -191,34 +389,114 @@ private final EmailNotificationService emailNotificationService;
         }
 
         BigDecimal orderDiscount = BigDecimal.ZERO;
+        BigDecimal giftCardAmount = BigDecimal.ZERO;
+        Long couponHistoryId = null;
+        Long giftCardHistoryId = null;
 
 // Free delivery above ₹500
         if (subTotal.compareTo(BigDecimal.valueOf(500)) >= 0) {
             orderDeliveryCharge = BigDecimal.ZERO;
         }
 
-// Flat discount
-//        if (subTotal.compareTo(BigDecimal.valueOf(500)) >= 0) {
-//            orderDiscount = BigDecimal.valueOf(50);
-//        }
+        if (request.getCouponCode() != null && !request.getCouponCode().isBlank()) {
+            PromoCodeService.PromoRedemptionResult couponRes = promoCodeService.redeemForShopOrder(
+                    shop,
+                    request.getCouponCode(),
+                    PromoKind.COUPON,
+                    subTotal,
+                    request.getCustomerEmail()
+            );
+            orderDiscount = couponRes.appliedAmount();
+            order.setCouponCode(couponRes.promoCode().getCode());
+            couponHistoryId = couponRes.historyId();
+        }
 
-        BigDecimal finalTotal = subTotal
+        BigDecimal payableAfterCoupon = subTotal
                 .add(orderDeliveryCharge)
-                .subtract(orderDiscount);
+                .subtract(orderDiscount)
+                .max(BigDecimal.ZERO);
+
+        if (request.getGiftCardCode() != null && !request.getGiftCardCode().isBlank()) {
+            PromoCodeService.PromoRedemptionResult giftRes = promoCodeService.redeemForShopOrder(
+                    shop,
+                    request.getGiftCardCode(),
+                    PromoKind.GIFT_CARD,
+                    payableAfterCoupon,
+                    request.getCustomerEmail()
+            );
+            giftCardAmount = giftRes.appliedAmount();
+            order.setGiftCardCode(giftRes.promoCode().getCode());
+            giftCardHistoryId = giftRes.historyId();
+        }
+
+        BigDecimal finalTotal = payableAfterCoupon.subtract(giftCardAmount).max(BigDecimal.ZERO);
 
         // Set totals in order
         order.setSubTotal(subTotal);
         order.setOrderDiscount(orderDiscount);
+        order.setGiftCardAmount(giftCardAmount);
         order.setDeliveryCharge(orderDeliveryCharge);
         order.setTotalAmount(finalTotal);
         order.setItems(orderItems);
 
+        LocalDateTime now = LocalDateTime.now();
+        String prefix = String.format("%04d-%02d-", now.getYear(), now.getMonthValue());
+        long nextSeq = orderRepo.findTopByOrderNumberStartingWithOrderByIdDesc(prefix)
+                .map(last -> {
+                    String num = last.getOrderNumber();
+                    try {
+                        return Long.parseLong(num.substring(prefix.length())) + 1;
+                    } catch (Exception e) {
+                        return orderRepo.countByOrderNumberStartingWith(prefix);
+                    }
+                })
+                .orElse(0L);
+        order.setOrderNumber(String.format("%s%05d", prefix, nextSeq));
+
         Order savedOrder = orderRepo.save(order);
+
+        if (couponHistoryId != null) {
+            promoCodeService.attachOrderToHistory(couponHistoryId, savedOrder.getId(), savedOrder.getFormattedOrderNumber());
+        }
+        if (giftCardHistoryId != null) {
+            promoCodeService.attachOrderToHistory(giftCardHistoryId, savedOrder.getId(), savedOrder.getFormattedOrderNumber());
+        }
+
+        recordTimeline(
+                savedOrder,
+                "ORDER_PLACED",
+                "Order Placed",
+                "Order #" + savedOrder.getFormattedOrderNumber() + " placed via " + paymentMode,
+                "Customer"
+        );
+
+        if (savedOrder.getCouponCode() != null && savedOrder.getOrderDiscount() != null
+                && savedOrder.getOrderDiscount().compareTo(BigDecimal.ZERO) > 0) {
+            recordTimeline(
+                    savedOrder,
+                    "COUPON_APPLIED",
+                    "Coupon Applied",
+                    "Coupon " + savedOrder.getCouponCode() + " applied (-₹" + savedOrder.getOrderDiscount() + ")",
+                    "Customer"
+            );
+        }
+
+        if (savedOrder.getGiftCardCode() != null && savedOrder.getGiftCardAmount() != null
+                && savedOrder.getGiftCardAmount().compareTo(BigDecimal.ZERO) > 0) {
+            recordTimeline(
+                    savedOrder,
+                    "GIFT_CARD_APPLIED",
+                    "Gift Card Applied",
+                    "Gift card " + savedOrder.getGiftCardCode() + " applied (-₹" + savedOrder.getGiftCardAmount() + ")",
+                    "Customer"
+            );
+        }
 
         notificationService.createNotification(
                 shop,
                 "New Order Received",
-                "Order #" + savedOrder.getId() + " | Amount: ₹" + savedOrder.getTotalAmount()
+                "Order #" + savedOrder.getFormattedOrderNumber() + " | Amount: ₹" + savedOrder.getTotalAmount(),
+                savedOrder.getFormattedOrderNumber()
         );
 
         notifyOwnerNewOrder(savedOrder);
@@ -244,7 +522,7 @@ private final EmailNotificationService emailNotificationService;
     public void confirmPayment(Long orderId, MultipartFile screenshot) throws IOException {
 
         if (screenshot == null || screenshot.isEmpty()) {
-            throw new RuntimeException("Payment screenshot is required");
+            throw new IllegalArgumentException("Payment screenshot is required");
         }
 
         Order order = orderRepo.findById(orderId)
@@ -254,6 +532,25 @@ private final EmailNotificationService emailNotificationService;
             throw new RuntimeException("Payment already confirmed");
         }
 
+        PaymentImageValidator.ValidationResult validation = paymentImageValidator.validate(
+                screenshot,
+                order.getShop() != null ? order.getShop().getUpiId() : null,
+                order.getShop() != null ? order.getShop().getShopName() : null,
+                order.getTotalAmount()
+        );
+
+        if (!validation.isValid()) {
+            recordOrderProofAudit(order, VerificationStatus.REJECTED, validation.getSha256Hash(), 0, validation.getErrorMessage());
+            throw new IllegalArgumentException(validation.getErrorMessage());
+        }
+
+        if (validation.getSha256Hash() != null
+                && orderRepo.existsByPaymentScreenshotHashAndIdNot(validation.getSha256Hash(), orderId)) {
+            String dupReason = "Duplicate payment screenshot already used on another order";
+            recordOrderProofAudit(order, VerificationStatus.REJECTED, validation.getSha256Hash(), 0, dupReason);
+            throw new IllegalArgumentException(dupReason);
+        }
+
         // 1️⃣ Store file and get URL
         String screenshotUrl = fileStorage
                 .storePaymentScreenshot(screenshot, orderId);
@@ -261,9 +558,29 @@ private final EmailNotificationService emailNotificationService;
         // 2️⃣ Update order
         order.setPaymentMode(PaymentMode.UPI);
         order.setPaymentScreenshot(screenshotUrl);
+        order.setPaymentScreenshotHash(validation.getSha256Hash());
+        order.setVerificationStatus(validation.getStatus());
+        order.setVerificationScore(validation.getScore());
+        order.setVerificationNotes(validation.getNotes());
         order.setStatus(OrderStatus.PAID);
 
         orderRepo.save(order);
+
+        recordTimeline(
+                order,
+                "UPI_PAID",
+                "UPI Payment Submitted",
+                "Customer uploaded payment screenshot",
+                "Customer"
+        );
+
+        recordOrderProofAudit(
+                order,
+                validation.getStatus(),
+                validation.getSha256Hash(),
+                validation.getScore(),
+                validation.getNotes()
+        );
 
         // 3️⃣ Notifications
         notificationService.createNotification(
@@ -327,7 +644,11 @@ private final EmailNotificationService emailNotificationService;
                 order.getId(),
                 order.getPaymentMode().name(),
                 order.getPaymentScreenshot(), // URL only
-                order.getStatus()
+                order.getStatus(),
+                order.getTotalAmount(),
+                order.getVerificationStatus(),
+                order.getVerificationScore(),
+                order.getVerificationNotes()
         );
     }
 
@@ -353,7 +674,7 @@ private final EmailNotificationService emailNotificationService;
                 i.getTotalPrice()
         )).toList();
 
-        return new OwnerOrderDetailsResponse(
+        OwnerOrderDetailsResponse response = new OwnerOrderDetailsResponse(
                 order.getId(),
                 order.getCustomerName(),
                 order.getCustomerPhone(),
@@ -371,6 +692,25 @@ private final EmailNotificationService emailNotificationService;
                 order.getCreatedAt(),
                 items
         );
+        response.setOrderNumber(order.getFormattedOrderNumber());
+        response.setCouponCode(order.getCouponCode());
+        response.setGiftCardCode(order.getGiftCardCode());
+        response.setGiftCardAmount(order.getGiftCardAmount());
+        response.setCompletedAt(order.getCompletedAt());
+        response.setReturnReason(order.getReturnReason());
+        response.setReturnRequestedAt(order.getReturnRequestedAt());
+        response.setReturnedAt(order.getReturnedAt());
+        response.setReturnRefundStatus(order.getReturnRefundStatus() != null ? order.getReturnRefundStatus().name() : null);
+        response.setReturnRefundAmount(order.getReturnRefundAmount());
+        response.setReturnRefundRef(order.getReturnRefundRef());
+        response.setReturnResolvedAt(order.getReturnResolvedAt());
+        orderRequestRepo.findTopByOrderIdAndTypeOrderByCreatedAtDesc(order.getId(), RequestType.RETURN)
+                .ifPresent(req -> {
+                    response.setReturnRequestStatus(req.getStatus().name());
+                    response.setReturnOwnerResponse(req.getOwnerResponse());
+                });
+        response.setTimeline(buildOrderTimeline(order));
+        return response;
 
     }
 
@@ -407,7 +747,27 @@ private final EmailNotificationService emailNotificationService;
 
 
         order.setStatus(OrderStatus.CONFIRMED);
+        if (order.getVerificationStatus() == null || order.getVerificationStatus() == VerificationStatus.PENDING_REVIEW) {
+            order.setVerificationStatus(VerificationStatus.MANUALLY_APPROVED);
+        }
         orderRepo.save(order);
+
+        recordTimeline(
+                order,
+                "PAYMENT_VERIFIED",
+                "Payment Verified & Confirmed",
+                "Shop owner verified payment and confirmed the order",
+                "Shop Owner"
+        );
+
+        paymentProofAuditRepo.findTopByOrderIdOrderByCreatedAtDesc(order.getId())
+                .ifPresent(audit -> {
+                    if (audit.getStatus() == VerificationStatus.PENDING_REVIEW) {
+                        audit.setStatus(VerificationStatus.MANUALLY_APPROVED);
+                        audit.setNotes((audit.getNotes() != null ? audit.getNotes() + " • " : "") + "Approved by shop owner");
+                        paymentProofAuditRepo.save(audit);
+                    }
+                });
 
         // Generate bill structure
         String bill = generateBill(order);
@@ -490,6 +850,14 @@ private final EmailNotificationService emailNotificationService;
         order.setStatus(OrderStatus.OUT_FOR_DELIVERY);
         orderRepo.save(order);
 
+        recordTimeline(
+                order,
+                "OUT_FOR_DELIVERY",
+                "Out for Delivery",
+                "Order dispatched for delivery",
+                "Shop Owner"
+        );
+
         // Notify customer
 //        emailService.sendOrderInfoMail(
 //                order.getCustomerEmail(),
@@ -516,7 +884,18 @@ private final EmailNotificationService emailNotificationService;
                 .orElseThrow(() -> new RuntimeException("Order not found"));
 
         order.setStatus(OrderStatus.COMPLETED);
+        if (order.getCompletedAt() == null) {
+            order.setCompletedAt(LocalDateTime.now());
+        }
         orderRepo.save(order);
+
+        recordTimeline(
+                order,
+                "COMPLETED",
+                "Order Completed",
+                "Order delivered and marked completed",
+                "Shop Owner"
+        );
 
         // Notify customer
 //        emailService.sendOrderInfoMail(
@@ -575,6 +954,14 @@ private final EmailNotificationService emailNotificationService;
         order.setCancelReason(reason);
 
         orderRepo.save(order);
+
+        recordTimeline(
+                order,
+                "CANCELLED",
+                "Order Cancelled",
+                reason,
+                "Shop Owner"
+        );
 
         // Notify customer
 //        emailService.sendOrderInfoMail(
@@ -653,6 +1040,14 @@ private final EmailNotificationService emailNotificationService;
         order.setCancelReason(reason);
 
         orderRepo.save(order);
+
+        recordTimeline(
+                order,
+                "CANCELLED",
+                "Order Cancelled",
+                reason,
+                "Customer"
+        );
 
         // OWNER EMAIL
 //        emailService.sendOrderInfoMail(
@@ -826,6 +1221,14 @@ private final EmailNotificationService emailNotificationService;
         order.setCancelledBy(CancelledBy.OWNER);
         order.setCancelReason("Refund approved by owner");
         orderRepo.save(order);
+
+        recordTimeline(
+                order,
+                "REFUNDED",
+                "Order Refunded",
+                ownerResponse != null && !ownerResponse.isBlank() ? ownerResponse : "Refund approved by owner",
+                "Shop Owner"
+        );
 
         // 4️⃣ Update request
         request.setStatus(RequestStatus.SUCCESS);
@@ -1009,5 +1412,295 @@ private final EmailNotificationService emailNotificationService;
         );
     }
 
+    @Override
+    @Transactional
+    public void rejectPaymentByOwner(Long orderId, String reason) {
+        Order order = orderRepo.findById(orderId)
+                .orElseThrow(() -> new RuntimeException("Order not found"));
+
+        String note = (reason != null && !reason.isBlank())
+                ? reason.trim()
+                : "Payment screenshot rejected by shop owner";
+
+        order.setVerificationStatus(VerificationStatus.REJECTED);
+        order.setVerificationNotes(note);
+        order.setStatus(OrderStatus.NEW);
+        orderRepo.save(order);
+
+        recordTimeline(
+                order,
+                "PAYMENT_REJECTED",
+                "Payment Rejected",
+                note,
+                "Shop Owner"
+        );
+
+        recordOrderProofAudit(
+                order,
+                VerificationStatus.REJECTED,
+                order.getPaymentScreenshotHash(),
+                0,
+                note
+        );
+    }
+
+    private void recordOrderProofAudit(
+            Order order,
+            VerificationStatus status,
+            String imageHash,
+            int score,
+            String notes
+    ) {
+        PaymentProofAudit audit = new PaymentProofAudit();
+        audit.setFlow(PaymentProofFlow.ORDER);
+        audit.setStatus(status);
+        audit.setOrderId(order.getId());
+        if (order.getShop() != null) {
+            audit.setShopId(order.getShop().getId());
+            audit.setShopName(order.getShop().getShopName());
+        }
+        audit.setExpectedAmount(order.getTotalAmount());
+        audit.setImageHash(imageHash);
+        audit.setScore(score);
+        audit.setNotes(notes);
+        paymentProofAuditRepo.save(audit);
+    }
+
+    @Override
+    @Transactional
+    public void requestReturnByCustomer(Long orderId, String email, String reason) {
+        if (reason == null || reason.isBlank()) {
+            throw new IllegalArgumentException("Return reason is required");
+        }
+
+        Order order = orderRepo.findById(orderId)
+                .orElseThrow(() -> new RuntimeException("Order not found"));
+
+        if (order.getCustomerEmail() == null || !order.getCustomerEmail().equalsIgnoreCase(email)) {
+            throw new RuntimeException("Email does not match order");
+        }
+
+        if (order.getStatus() != OrderStatus.COMPLETED) {
+            throw new RuntimeException("Returns can only be requested for delivered orders");
+        }
+
+        LocalDateTime referenceTime = order.getCompletedAt() != null
+                ? order.getCompletedAt()
+                : order.getCreatedAt();
+        if (referenceTime != null
+                && referenceTime.plusDays(returnWindowDays).isBefore(LocalDateTime.now())) {
+            throw new RuntimeException(
+                    "Return window of " + returnWindowDays + " days has expired for this order"
+            );
+        }
+
+        boolean alreadyRequested = orderRequestRepo.existsByOrderIdAndTypeAndStatusIn(
+                orderId,
+                RequestType.RETURN,
+                List.of(RequestStatus.PENDING, RequestStatus.APPROVED)
+        );
+        if (alreadyRequested) {
+            throw new RuntimeException("A return request has already been submitted for this order");
+        }
+
+        OrderRequest req = new OrderRequest();
+        req.setOrder(order);
+        req.setCustomerEmail(order.getCustomerEmail());
+        req.setType(RequestType.RETURN);
+        req.setMessage(reason.trim());
+        req.setStatus(RequestStatus.PENDING);
+        orderRequestRepo.save(req);
+
+        order.setReturnReason(reason.trim());
+        order.setReturnRequestedAt(LocalDateTime.now());
+        orderRepo.save(order);
+
+        recordTimeline(
+                order,
+                "RETURN_REQUESTED",
+                "Return Requested",
+                reason.trim(),
+                "Customer"
+        );
+
+        if (order.getShop() != null) {
+            notificationService.createNotification(
+                    order.getShop(),
+                    "Return Requested",
+                    "Customer requested return for Order #" + order.getId() + ": " + reason.trim()
+            );
+            if (order.getShop().getOwnerEmail() != null) {
+                emailNotificationService.sendMail(
+                        order.getShop().getOwnerEmail(),
+                        "Return Request – Order #" + order.getId(),
+                        "A customer requested a product return for Order #" + order.getId()
+                                + " (Amount: ₹" + order.getTotalAmount() + ").\nReason: " + reason.trim()
+                );
+            }
+        }
+    }
+
+    @Override
+    @Transactional
+    public void approveReturnByOwner(
+            Long orderId,
+            String responseMessage,
+            boolean restoreStock,
+            boolean markResolved
+    ) {
+        Order order = orderRepo.findById(orderId)
+                .orElseThrow(() -> new RuntimeException("Order not found"));
+
+        if (order.getStatus() != OrderStatus.COMPLETED && order.getStatus() != OrderStatus.RETURNED) {
+            throw new RuntimeException("Only delivered orders can be marked as returned");
+        }
+
+        OrderRequest returnReq = orderRequestRepo
+                .findTopByOrderIdAndTypeOrderByCreatedAtDesc(orderId, RequestType.RETURN)
+                .orElse(null);
+        if (returnReq != null && returnReq.getStatus() == RequestStatus.PENDING) {
+            returnReq.setStatus(RequestStatus.APPROVED);
+            returnReq.setOwnerResponse(
+                    responseMessage != null && !responseMessage.isBlank()
+                            ? responseMessage.trim()
+                            : "Return approved"
+            );
+            orderRequestRepo.save(returnReq);
+        }
+
+        if (restoreStock && order.getStatus() != OrderStatus.RETURNED && order.getItems() != null) {
+            for (OrderItem item : order.getItems()) {
+                Product product = item.getProduct();
+                if (product != null) {
+                    int currentStock = product.getStock() != null ? product.getStock() : 0;
+                    product.setStock(currentStock + item.getQuantity());
+                    productRepo.save(product);
+                }
+            }
+            if (order.getShop() != null) {
+                updateStockAfterRestock(order.getShop());
+            }
+        }
+
+        order.setStatus(OrderStatus.RETURNED);
+        if (order.getReturnedAt() == null) {
+            order.setReturnedAt(LocalDateTime.now());
+        }
+        order.setReturnRefundAmount(order.getTotalAmount());
+        if (markResolved) {
+            order.setReturnRefundStatus(ReturnRefundStatus.RESOLVED);
+            order.setReturnResolvedAt(LocalDateTime.now());
+        } else if (order.getReturnRefundStatus() == null) {
+            order.setReturnRefundStatus(ReturnRefundStatus.PENDING_REFUND);
+        }
+        orderRepo.save(order);
+
+        recordTimeline(
+                order,
+                "RETURN_APPROVED",
+                markResolved ? "Return Approved & Refund Resolved" : "Return Approved",
+                restoreStock ? "Stock restored" : "Return approved without stock restore",
+                "Shop Owner"
+        );
+
+        if (order.getCustomerEmail() != null && !order.getCustomerEmail().isBlank()) {
+            String statusText = markResolved
+                    ? "Your return has been approved and your paid amount of ₹" + order.getTotalAmount() + " has been returned and marked resolved."
+                    : "Your return request for Order #" + order.getId() + " has been approved. Refund of ₹" + order.getTotalAmount() + " is being processed.";
+            emailNotificationService.sendMail(
+                    order.getCustomerEmail(),
+                    "Return Approved – Order #" + order.getId(),
+                    "Dear " + order.getCustomerName() + ",\n\n" + statusText + "\n\nRegards,\n"
+                            + (order.getShop() != null ? order.getShop().getShopName() : "Qshopn")
+            );
+        }
+    }
+
+    @Override
+    @Transactional
+    public void rejectReturnByOwner(Long orderId, String responseMessage) {
+        Order order = orderRepo.findById(orderId)
+                .orElseThrow(() -> new RuntimeException("Order not found"));
+
+        String note = (responseMessage != null && !responseMessage.isBlank())
+                ? responseMessage.trim()
+                : "Return request rejected by shop owner";
+
+        OrderRequest returnReq = orderRequestRepo
+                .findTopByOrderIdAndTypeOrderByCreatedAtDesc(orderId, RequestType.RETURN)
+                .orElseThrow(() -> new RuntimeException("Return request not found"));
+
+        returnReq.setStatus(RequestStatus.REJECTED);
+        returnReq.setOwnerResponse(note);
+        orderRequestRepo.save(returnReq);
+
+        recordTimeline(
+                order,
+                "RETURN_REJECTED",
+                "Return Request Rejected",
+                note,
+                "Shop Owner"
+        );
+
+        if (order.getCustomerEmail() != null && !order.getCustomerEmail().isBlank()) {
+            emailNotificationService.sendMail(
+                    order.getCustomerEmail(),
+                    "Return Request Update – Order #" + order.getId(),
+                    "Dear " + order.getCustomerName() + ",\n\nYour return request for Order #" + order.getId()
+                            + " was not approved.\nReason: " + note + "\n\nRegards,\n"
+                            + (order.getShop() != null ? order.getShop().getShopName() : "Qshopn")
+            );
+        }
+    }
+
+    @Override
+    @Transactional
+    public void resolveReturnRefundByOwner(Long orderId, String refundRef, String responseMessage) {
+        Order order = orderRepo.findById(orderId)
+                .orElseThrow(() -> new RuntimeException("Order not found"));
+
+        if (order.getStatus() != OrderStatus.RETURNED) {
+            throw new RuntimeException("Order must be in RETURNED status before resolving refund");
+        }
+
+        order.setReturnRefundAmount(order.getTotalAmount());
+        order.setReturnRefundStatus(ReturnRefundStatus.RESOLVED);
+        if (refundRef != null && !refundRef.isBlank()) {
+            order.setReturnRefundRef(refundRef.trim());
+        }
+        order.setReturnResolvedAt(LocalDateTime.now());
+        orderRepo.save(order);
+
+        recordTimeline(
+                order,
+                "REFUND_RESOLVED",
+                "Paid Amount Returned & Resolved",
+                refundRef != null && !refundRef.isBlank() ? "Refund Ref: " + refundRef.trim() : "Refund marked resolved",
+                "Shop Owner"
+        );
+
+        orderRequestRepo.findTopByOrderIdAndTypeOrderByCreatedAtDesc(orderId, RequestType.RETURN)
+                .ifPresent(req -> {
+                    req.setStatus(RequestStatus.APPROVED);
+                    if (responseMessage != null && !responseMessage.isBlank()) {
+                        req.setOwnerResponse(responseMessage.trim());
+                    }
+                    orderRequestRepo.save(req);
+                });
+
+        if (order.getCustomerEmail() != null && !order.getCustomerEmail().isBlank()) {
+            String refLine = (order.getReturnRefundRef() != null && !order.getReturnRefundRef().isBlank())
+                    ? "\nRefund Reference: " + order.getReturnRefundRef()
+                    : "";
+            emailNotificationService.sendMail(
+                    order.getCustomerEmail(),
+                    "Refund Returned & Resolved – Order #" + order.getId(),
+                    "Dear " + order.getCustomerName() + ",\n\nYour paid amount of ₹" + order.getTotalAmount()
+                            + " for returned Order #" + order.getId() + " has been returned and marked as resolved."
+                            + refLine + "\n\nRegards,\n"
+                            + (order.getShop() != null ? order.getShop().getShopName() : "Qshopn")
+            );
+        }
+    }
 
 }

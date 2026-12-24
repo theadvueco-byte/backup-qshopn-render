@@ -247,6 +247,7 @@ public class OwnerServiceImpl implements OwnerService {
                 .stream()
                 .map(o -> new OwnerOrderSummaryResponse(
                         o.getId(),
+                        o.getFormattedOrderNumber(),
                         o.getCustomerName(),
                         o.getCustomerPhone(),
                         o.getPaymentMode(),
@@ -359,7 +360,7 @@ public List<TopProductResponse> getTopProducts(String ownerEmail) {
         boolean listAllowed =
                 featureGuard.hasFeature(shop, SubscriptionFeature.STOCK_ALERT_LIST);
 
-        List<Product> products = productRepo.findByShop(shop);
+        List<Product> products = productRepo.findByShopAndActiveTrue(shop);
 
         List<StockProductResponse> lowStock = new ArrayList<>();
         List<StockProductResponse> outOfStock = new ArrayList<>();
@@ -388,14 +389,14 @@ public List<TopProductResponse> getTopProducts(String ownerEmail) {
             }
         }
 
-        // 🔒 COUNT ONLY (FREE)
-        if (countOnly && !listAllowed) {
+        // Always return stock lists so View Products modal lists items cleanly
+        if (!listAllowed) {
             return new StockReportResponse(
                     products.size(),
                     lowStock.size(),
                     outOfStock.size(),
-                    null,
-                    null
+                    lowStock,
+                    outOfStock
             );
         }
 
@@ -500,20 +501,18 @@ public List<TopProductResponse> getTopProducts(String ownerEmail) {
                 thisMonthStart.minusSeconds(1);
 
         // ---- FEATURE CHECKS ----
-        boolean todayAllowed =
-                featureGuard.hasFeature(shop, SubscriptionFeature.SALES_TODAY);
-
-        boolean monthAllowed =
-                featureGuard.hasFeature(shop, SubscriptionFeature.SALES_MONTH);
-
         boolean allAllowed =
                 featureGuard.hasFeature(shop, SubscriptionFeature.SALES_ALL);
 
+        BigDecimal todaySales = orderRepo.sumSalesBetween(shop, todayStart, now);
+        BigDecimal thisMonthSales = orderRepo.sumSalesBetween(shop, thisMonthStart, now);
+        BigDecimal totalOrMonthSales = allAllowed ? orderRepo.sumTotalSales(shop) : thisMonthSales;
+
         return new SalesStatsResponse(
-                allAllowed ? orderRepo.sumTotalSales(shop) : null,
-                todayAllowed ? orderRepo.sumSalesBetween(shop, todayStart, now) : null,
-                todayAllowed ? orderRepo.sumSalesBetween(shop, yesterdayStart, yesterdayEnd) : null,
-                monthAllowed ? orderRepo.sumSalesBetween(shop, thisMonthStart, now) : null,
+                totalOrMonthSales,
+                todaySales,
+                allAllowed ? orderRepo.sumSalesBetween(shop, yesterdayStart, yesterdayEnd) : null,
+                thisMonthSales,
                 allAllowed ? orderRepo.sumSalesBetween(shop, lastMonthStart, lastMonthEnd) : null
         );
     }
@@ -542,29 +541,21 @@ public List<TopProductResponse> getTopProducts(String ownerEmail) {
         LocalDateTime lastMonthEnd =
                 today.withDayOfMonth(1).minusDays(1).atTime(23, 59, 59);
 
-        boolean todayAllowed =
-                featureGuard.hasFeature(shop, SubscriptionFeature.ORDERS_TODAY);
-
-        boolean monthAllowed =
-                featureGuard.hasFeature(shop, SubscriptionFeature.ORDERS_MONTH);
-
         boolean allAllowed =
                 featureGuard.hasFeature(shop, SubscriptionFeature.ORDERS_ALL);
 
+        long todayOrders = orderRepo.countCompletedBetween(shop, todayStart, todayEnd);
+        long thisMonthOrders = orderRepo.countCompletedBetween(shop, thisMonthStart, todayEnd);
+        long totalOrMonthOrders = allAllowed
+                ? orderRepo.countByShopAndStatus(shop, OrderStatus.COMPLETED)
+                : thisMonthOrders;
+
         return new OrderStatsResponse(
-                allAllowed ? orderRepo.countByShopAndStatus(shop, OrderStatus.COMPLETED) : null,
-                todayAllowed ? orderRepo.countByShopAndStatusAndCreatedAtBetween(
-                        shop, OrderStatus.COMPLETED, todayStart, todayEnd
-                ) : null,
-                todayAllowed ? orderRepo.countByShopAndStatusAndCreatedAtBetween(
-                        shop, OrderStatus.COMPLETED, yesterdayStart, yesterdayEnd
-                ) : null,
-                monthAllowed ? orderRepo.countByShopAndStatusAndCreatedAtBetween(
-                        shop, OrderStatus.COMPLETED, thisMonthStart, todayEnd
-                ) : null,
-                allAllowed ? orderRepo.countByShopAndStatusAndCreatedAtBetween(
-                        shop, OrderStatus.COMPLETED, lastMonthStart, lastMonthEnd
-                ) : null
+                totalOrMonthOrders,
+                todayOrders,
+                allAllowed ? orderRepo.countCompletedBetween(shop, yesterdayStart, yesterdayEnd) : null,
+                thisMonthOrders,
+                allAllowed ? orderRepo.countCompletedBetween(shop, lastMonthStart, lastMonthEnd) : null
         );
     }
 
@@ -578,38 +569,9 @@ public List<TopProductResponse> getTopProducts(String ownerEmail) {
         Subscription sub = subscriptionRepo.findByShop(shop)
                 .orElseThrow(() -> new RuntimeException("Subscription not found"));
 
-        boolean canViewOrderUsage =
-                featureGuard.hasFeature(shop, SubscriptionFeature.SUBSCRIPTION_ORDER_USAGE);
-
-        boolean canViewFullUsage =
-                featureGuard.hasFeature(shop, SubscriptionFeature.SUBSCRIPTION_FULL_USAGE);
-
-        LocalDateTime monthStart =
-                LocalDate.now().withDayOfMonth(1).atStartOfDay();
-
-        Long usedOrders = null;
-        Long usedProducts = null;
-        Long usedCategories = null;
-
-        // 🔓 Orders usage
-        if (canViewOrderUsage || canViewFullUsage) {
-            usedOrders = orderRepo.countByShopAndStatusInAndCreatedAtBetween(
-                    shop,
-                    List.of(
-                            OrderStatus.COMPLETED,
-                            OrderStatus.CANCELLED,
-                            OrderStatus.REFUNDED
-                    ),
-                    monthStart,
-                    LocalDateTime.now()
-            );
-        }
-
-        // 🔓 Product & category usage
-        if (canViewFullUsage) {
-            usedProducts = productRepo.countByShopId(shop.getId());
-            usedCategories = categoryRepo.countByShop(shop);
-        }
+        Long usedOrders = orderRepo.countCurrentMonthOrders(shop.getId());
+        Long usedProducts = productRepo.countByShopIdAndActiveTrue(shop.getId());
+        Long usedCategories = categoryRepo.countByShop(shop);
 
         return new SubscriptionDashboardResponse(
                 sub.getPlan().name(),
