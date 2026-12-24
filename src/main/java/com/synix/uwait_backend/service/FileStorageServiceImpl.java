@@ -115,14 +115,13 @@ public class FileStorageServiceImpl implements FileStorageService {
                     .contentType(file.getContentType())
                     .build();
 
-            s3Client.putObject(
-                    request,
-                    RequestBody.fromInputStream(file.getInputStream(), file.getSize())
-            );
+            byte[] screenshotBytes = file.getBytes();
+            s3Client.putObject(request, RequestBody.fromBytes(screenshotBytes));
 
             return publicUrl + "/" + key;
 
         } catch (Exception e) {
+            log.error("Payment screenshot upload failed: {}", e.toString(), e);
             throw new RuntimeException("Payment screenshot upload failed", e);
         }
     }
@@ -166,14 +165,15 @@ public class FileStorageServiceImpl implements FileStorageService {
                     .contentType(contentType) // VERY IMPORTANT
                     .build();
 
-            s3Client.putObject(
-                    request,
-                    RequestBody.fromInputStream(file.getInputStream(), file.getSize())
-            );
+            // Send as bytes (re-readable). A one-shot stream cannot be re-read by the
+            // storage client when it signs or retries, which made the upload fail.
+            byte[] imageBytes = file.getBytes();
+            s3Client.putObject(request, RequestBody.fromBytes(imageBytes));
 
             return publicUrl + "/" + key;
 
         } catch (Exception e) {
+            log.error("Product image upload to storage failed: {}", e.toString(), e);
             throw new RuntimeException("Product upload failed", e);
         }
     }

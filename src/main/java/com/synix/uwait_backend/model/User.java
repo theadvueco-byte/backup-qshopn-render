@@ -35,6 +35,10 @@ public class User {
     @Column(nullable = false, unique = true, length = 150)
     private String email;
 
+    // Mobile number given at sign-up (country code + number). Optional for accounts made before this field existed.
+    @Column(length = 20)
+    private String phone;
+
     @JsonIgnore
     @Column(nullable = false, length = 255)
     private String password;

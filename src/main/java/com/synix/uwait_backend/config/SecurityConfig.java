@@ -43,6 +43,10 @@ public class SecurityConfig {
 
                 .authorizeHttpRequests(auth -> auth
 
+                        // Only a signed-in admin may create another admin.
+                        // Must stay ABOVE the public "/auth/**" rule: the first matching rule wins.
+                        .requestMatchers("/auth/admin/register").hasRole("ADMIN")
+
                         // PUBLIC
                         .requestMatchers(
                                 "/auth/**",

@@ -13,6 +13,10 @@ import java.util.Optional;
 
 public interface ShopRepository extends JpaRepository<Shop, Long> {
 
+    // Admin shop list: shops, owners and subscriptions in ONE database query (much faster than one query per shop)
+    @Query("SELECT s FROM Shop s LEFT JOIN FETCH s.owner LEFT JOIN FETCH s.subscription")
+    List<Shop> findAllWithOwnerAndSubscription();
+
     // Owner side
     Optional<Shop> findByOwner_Email(String ownerEmail);
 

@@ -7,6 +7,8 @@ import com.synix.uwait_backend.model.User;
 import com.synix.uwait_backend.repository.EmailOtpRepository;
 import com.synix.uwait_backend.repository.UserRepository;
 import com.synix.uwait_backend.service.emailsend.EmailService;
+import com.synix.uwait_backend.service.emailsend.OtpMailSender;
+import com.synix.uwait_backend.util.AsyncRunner;
 import jakarta.transaction.Transactional;
 import lombok.RequiredArgsConstructor;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
@@ -22,7 +24,9 @@ public class PasswordRestServiceImpl implements PasswordResetService {
     private final EmailOtpRepository otpRepo;
     private final EmailService emailService;
 
-    // smtp email service
+    // OTP emails go through our own mailbox (SMTP)
+    private final OtpMailSender otpMailSender;
+
     private final EmailNotificationService emailNotificationService;
 
     @Override
@@ -56,7 +60,8 @@ public class PasswordRestServiceImpl implements PasswordResetService {
                         "Regards,\n" +
                         "TheAdvue Qshopn Support Team";
 
-        emailNotificationService.sendMail(email, subject, body);
+        // Send in the background so the user is not kept waiting for the email service
+        AsyncRunner.run("password-reset-email", () -> otpMailSender.send(email, subject, body));
        // emailService.sendOtp(email, otp);
 
     }

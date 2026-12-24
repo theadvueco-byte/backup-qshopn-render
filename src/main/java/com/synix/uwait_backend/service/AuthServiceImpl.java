@@ -1,5 +1,6 @@
 package com.synix.uwait_backend.service;
 
+import com.synix.uwait_backend.util.AsyncRunner;
 import com.synix.uwait_backend.config.JwtUtil;
 import com.synix.uwait_backend.dto.*;
 import com.synix.uwait_backend.model.*;
@@ -8,6 +9,7 @@ import com.synix.uwait_backend.repository.EmailOtpRepository;
 import com.synix.uwait_backend.repository.ShopRepository;
 import com.synix.uwait_backend.repository.UserRepository;
 import com.synix.uwait_backend.service.emailsend.EmailService;
+import com.synix.uwait_backend.service.emailsend.OtpMailSender;
 import lombok.RequiredArgsConstructor;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContextHolder;
@@ -32,40 +34,39 @@ public class AuthServiceImpl implements AuthService{
     private final PasswordEncoder passwordEncoder;
     private final JwtUtil jwtUtil;
     private final EmailService emailService;
+    private final OtpMailSender otpMailSender;
     private final EmailNotificationService emailNotificationService;
     private static final String OTP_CHARS = "0123456789";
+    private static final long OTP_VALID_MINUTES = 5;
+    private static final long OTP_RESEND_WAIT_SECONDS = 30;
 
     @Override
     public void register(RegisterRequest req) throws IOException {
 
         String email = req.getEmail().trim().toLowerCase();
 
-        if (userRepo.existsByEmail(email)) {
+        // An account whose email was never verified can register again (the user may have lost the OTP).
+        // A verified account cannot be registered twice.
+        User user = userRepo.findByEmail(email).orElse(null);
+        if (user != null && user.isEnabled()) {
             throw new RuntimeException("Email already registered");
         }
+        if (user == null) {
+            user = new User();
+            user.setEmail(email);
+            user.setOnboarded(false);
+            user.setRole(Role.CLIENT);
+        }
 
-        User user = new User();
         user.setFullName(req.getFullName());
-        user.setEmail(email);
+        user.setPhone(req.getPhone() == null ? null : req.getPhone().trim());
         user.setPassword(passwordEncoder.encode(req.getPassword()));
-        user.setEnabled(true);
-        user.setOnboarded(false);
-        user.setRole(Role.CLIENT);
+        // The account stays disabled until the OTP sent to the email is verified
+        user.setEnabled(false);
 
         userRepo.save(user);
 
-        String otp = generateOtp(6);
-
-        EmailOtp emailOtp = new EmailOtp();
-        emailOtp.setUser(user);
-        emailOtp.setOtp(otp);
-        emailOtp.setExpiryTime(LocalDateTime.now().plusMinutes(5));
-        emailOtp.setVerified(false);
-        otpRepo.save(emailOtp);
-
-//        emailService.sendOtp(user.getEmail(), otp);
-
-        sendOtpEmail(user.getEmail(), otp);
+        createAndSendOtp(user);
 
         List<Admin> admins = adminRepo.findAll();
         for (Admin admin : admins) {
@@ -79,6 +80,44 @@ public class AuthServiceImpl implements AuthService{
 
     }
 
+    /** Saves a new 6 digit OTP (valid 5 minutes) and emails it in the background. */
+    private void createAndSendOtp(User user) {
+        String otp = generateOtp(6);
+
+        EmailOtp emailOtp = new EmailOtp();
+        emailOtp.setUser(user);
+        emailOtp.setOtp(otp);
+        emailOtp.setExpiryTime(LocalDateTime.now().plusMinutes(OTP_VALID_MINUTES));
+        emailOtp.setVerified(false);
+        otpRepo.save(emailOtp);
+
+        // Send in the background: the user gets the answer at once instead of waiting for the email service
+        final String otpEmailTo = user.getEmail();
+        AsyncRunner.run("otp-email", () -> sendOtpEmail(otpEmailTo, otp));
+    }
+
+    @Override
+    public void resendOtp(String rawEmail) {
+        String email = rawEmail == null ? "" : rawEmail.trim().toLowerCase();
+
+        User user = userRepo.findByEmailIgnoreCase(email)
+                .orElseThrow(() -> new RuntimeException("User not found"));
+
+        if (user.isEnabled()) {
+            throw new RuntimeException("Email already verified. Please log in.");
+        }
+
+        // One new code per 30 seconds (the newest code was created 5 minutes before it expires)
+        otpRepo.findTopByUserOrderByExpiryTimeDesc(user).ifPresent(last -> {
+            LocalDateTime createdAt = last.getExpiryTime().minusMinutes(OTP_VALID_MINUTES);
+            if (createdAt.plusSeconds(OTP_RESEND_WAIT_SECONDS).isAfter(LocalDateTime.now())) {
+                throw new RuntimeException("Please wait a few seconds before asking for a new code");
+            }
+        });
+
+        createAndSendOtp(user);
+    }
+
     @Override
     public String generateOtp(int length) {
         SecureRandom random = new SecureRandom();
@@ -90,13 +129,9 @@ public class AuthServiceImpl implements AuthService{
         return sb.toString();
     }
 
-// directly send email without using email service
-// Directly send email using SendGrid template, with plain text fallback
+    // The OTP goes out through our own mailbox (SMTP)
     private void sendOtpEmail(String toEmail, String otp) {
-        try {
-            emailService.sendOtp(toEmail, otp);
-        } catch (Exception e) {
-            emailNotificationService.sendMail(
+            otpMailSender.send(
                     toEmail,
                     "OTP Verification Code – Qshopn",
                     "Dear User,\n\n" +
@@ -110,7 +145,6 @@ public class AuthServiceImpl implements AuthService{
                             "TheAdvue Qshopn Team\n" +
                             "Secure. Reliable. Simple."
             );
-        }
     }
 
     @Override

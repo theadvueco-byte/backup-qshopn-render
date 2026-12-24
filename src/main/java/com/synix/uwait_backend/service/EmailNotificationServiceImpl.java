@@ -60,7 +60,13 @@ public class EmailNotificationServiceImpl implements EmailNotificationService {
                         return res;
                     }
             );
-            log.info("Email sent via SendGrid | status={}", response.getStatusCode());
+            if (response.getStatusCode() >= 300) {
+                // Not accepted by SendGrid: the mail was not sent. Make it visible in the log.
+                log.error("Email to {} was REJECTED by SendGrid | status={} body={}",
+                        to, response.getStatusCode(), response.getBody());
+            } else {
+                log.info("Email sent via SendGrid | status={}", response.getStatusCode());
+            }
         } catch (Exception e) {
             // Graceful degradation: log failure with MDC context without crashing caller flow
             log.error("Email notification degraded (failed to send via SendGrid): {}", e.getMessage(), e);

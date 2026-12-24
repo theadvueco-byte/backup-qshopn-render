@@ -51,7 +51,7 @@ public class AdminController {
     @GetMapping("/shops")
     public ResponseEntity<List<AdminShopResponse>> getAllShopsForAdmin() {
 
-        List<Shop> shops = shopRepository.findAll();
+        List<Shop> shops = shopRepository.findAllWithOwnerAndSubscription();
 
         List<AdminShopResponse> response = shops.stream().map(shop -> {
 
@@ -74,13 +74,13 @@ public class AdminController {
             dto.setCreatedAt(shop.getCreatedAt());
             dto.setWhatsappNumber(shop.getWhatsappNumber());
 
-            // Subscription info
-            subscriptionRepository.findFirstByShopOrderByExpiryDateDesc(shop)
-                    .ifPresent(sub -> {
-                        dto.setSubscriptionPlan(sub.getPlan().name());
-                        dto.setSubscriptionStatus(sub.getStatus().name());
-                        dto.setSubscriptionEndDate(sub.getExpiryDate());
-                    });
+            // Subscription info (already loaded together with the shop)
+            Subscription sub = shop.getSubscription();
+            if (sub != null) {
+                dto.setSubscriptionPlan(sub.getPlan().name());
+                dto.setSubscriptionStatus(sub.getStatus().name());
+                dto.setSubscriptionEndDate(sub.getExpiryDate());
+            }
 
             return dto;
 
