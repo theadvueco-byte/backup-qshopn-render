@@ -36,6 +36,7 @@ class OrderReturnWorkflowTest {
     @Mock private PaymentImageValidator paymentImageValidator;
     @Mock private PaymentProofAuditRepository paymentProofAuditRepo;
     @Mock private EmailNotificationService emailNotificationService;
+    @Mock private OrderTimelineEventRepository timelineRepo;
 
     @InjectMocks
     private OrderServiceImpl orderService;
