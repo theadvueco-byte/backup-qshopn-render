@@ -31,6 +31,13 @@ public class HealthController {
         return health;
     }
 
+    // Light keep-alive endpoint for uptime monitors: answers without touching the
+    // database, so pinging it often does not keep the (free-tier) database awake.
+    @GetMapping("/ping")
+    public Map<String, String> ping() {
+        return Map.of("status", "UP");
+    }
+
     // 🔥 Home Endpoint
     @GetMapping("/")
     public String home() {

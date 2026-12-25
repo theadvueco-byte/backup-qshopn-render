@@ -40,3 +40,11 @@ build/
 .vscode/
 .env
 .env
+
+
+### private files: never upload ###
+*.env
+!*.env.example
+logs/
+*.log
+uploads/

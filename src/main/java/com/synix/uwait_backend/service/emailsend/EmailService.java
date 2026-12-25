@@ -122,6 +122,13 @@ public class EmailService {
                     }
             );
             log.info("SendGrid OTP email status={}", response.getStatusCode());
+            // SendGrid answers 202 when it accepts the mail. Anything else (400 bad template or data,
+            // 401 bad API key, 403 sender not verified) means the OTP was NOT sent, so fail loudly
+            // and let the caller use the plain-text fallback.
+            if (response.getStatusCode() >= 300) {
+                throw new IOException("SendGrid rejected the OTP email: status "
+                        + response.getStatusCode() + " " + response.getBody());
+            }
         } catch (IOException ex) {
             log.error("Failed to send OTP email via SendGrid: {}", ex.getMessage(), ex);
             throw ex;

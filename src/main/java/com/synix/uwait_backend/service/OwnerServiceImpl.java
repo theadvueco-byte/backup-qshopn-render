@@ -1,5 +1,6 @@
 package com.synix.uwait_backend.service;
 
+import com.synix.uwait_backend.service.emailsend.OtpMailSender;
 import com.synix.uwait_backend.dto.DeleteAccountConfirmRequest;
 import com.synix.uwait_backend.dto.ownerearnings.*;
 import com.synix.uwait_backend.dto.ownerorder.OwnerOrderSummaryResponse;
@@ -36,6 +37,7 @@ public class OwnerServiceImpl implements OwnerService {
     private final UserRepository userRepository;
     private final EmailService emailService;
     private final EmailOtpRepository otpRepository;
+    private final OtpMailSender otpMailSender;
     private final PasswordEncoder passwordEncoder;
     private final StockHistoryRepository stockHistoryRepo;
     private final FeatureGuardService featureGuard;
@@ -617,7 +619,7 @@ public List<TopProductResponse> getTopProducts(String ownerEmail) {
 
         otpRepository.save(emailOtp);
 
-        emailNotificationService.sendMail(
+        otpMailSender.send(
                 ownerEmail,
                 "Confirm Account Deletion - Qshopn",
                 "Your OTP to delete your account is: " + otp +

@@ -13,6 +13,9 @@ public interface AuthService {
 
     String generateOtp(int length);
 
+    /** Sends a new OTP to the email of a registered but not yet verified account. */
+    void resendOtp(String email);
+
 
 //    void sendOtpEmail(String toEmail, String otp);
 
