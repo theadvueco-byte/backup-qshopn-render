@@ -38,6 +38,23 @@ public class OwnerOrderController {
     private final AdminRepository adminRepo;
 
 
+    /**
+     * Every change to an order must be made by the owner of the shop the order belongs to.
+     * Another shop's order looks exactly like an order that does not exist.
+     */
+    private void requireOwnOrder(Long orderId, Authentication auth) {
+        if (auth == null || !auth.isAuthenticated()) {
+            throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Authentication required");
+        }
+        Shop shop = shopRepo.findByOwner_Email(auth.getName())
+                .orElseThrow(() -> new RuntimeException("Order not found"));
+        Order order = orderRepo.findById(orderId)
+                .orElseThrow(() -> new RuntimeException("Order not found"));
+        if (order.getShop() == null || !order.getShop().getId().equals(shop.getId())) {
+            throw new RuntimeException("Order not found");
+        }
+    }
+
     @GetMapping
     public List<OwnerOrderSummaryResponse> list(Authentication auth) {
         if (auth == null || !auth.isAuthenticated()) {
@@ -74,7 +91,8 @@ public class OwnerOrderController {
 
 
     @PatchMapping("/{id}/verify-payment")
-    public ResponseEntity<?> verifyPayment(@PathVariable Long id) throws IOException {
+    public ResponseEntity<?> verifyPayment(@PathVariable Long id, Authentication auth) throws IOException {
+        requireOwnOrder(id, auth);
         orderService.verifyPaymentByOwner(id);
         return ResponseEntity.ok(Map.of(
                 "message", "Payment verified and order confirmed"
@@ -84,8 +102,10 @@ public class OwnerOrderController {
     @PatchMapping("/{id}/reject-payment")
     public ResponseEntity<?> rejectPayment(
             @PathVariable Long id,
-            @RequestBody(required = false) Map<String, String> body
+            @RequestBody(required = false) Map<String, String> body,
+            Authentication auth
     ) {
+        requireOwnOrder(id, auth);
         String reason = body != null ? body.get("reason") : null;
         orderService.rejectPaymentByOwner(id, reason);
         return ResponseEntity.ok(Map.of(
@@ -96,8 +116,10 @@ public class OwnerOrderController {
     @PatchMapping("/{id}/return/approve")
     public ResponseEntity<?> approveReturn(
             @PathVariable Long id,
-            @RequestBody(required = false) Map<String, Object> body
+            @RequestBody(required = false) Map<String, Object> body,
+            Authentication auth
     ) {
+        requireOwnOrder(id, auth);
         String responseMessage = body != null && body.get("responseMessage") != null
                 ? String.valueOf(body.get("responseMessage"))
                 : null;
@@ -117,8 +139,10 @@ public class OwnerOrderController {
     @PatchMapping("/{id}/return/reject")
     public ResponseEntity<?> rejectReturn(
             @PathVariable Long id,
-            @RequestBody(required = false) Map<String, String> body
+            @RequestBody(required = false) Map<String, String> body,
+            Authentication auth
     ) {
+        requireOwnOrder(id, auth);
         String responseMessage = body != null ? body.get("responseMessage") : null;
         orderService.rejectReturnByOwner(id, responseMessage);
         return ResponseEntity.ok(Map.of(
@@ -129,8 +153,10 @@ public class OwnerOrderController {
     @PatchMapping("/{id}/return/resolve")
     public ResponseEntity<?> resolveReturnRefund(
             @PathVariable Long id,
-            @RequestBody(required = false) Map<String, String> body
+            @RequestBody(required = false) Map<String, String> body,
+            Authentication auth
     ) {
+        requireOwnOrder(id, auth);
         String refundRef = body != null ? body.get("refundRef") : null;
         String responseMessage = body != null ? body.get("responseMessage") : null;
         orderService.resolveReturnRefundByOwner(id, refundRef, responseMessage);
@@ -141,8 +167,9 @@ public class OwnerOrderController {
 
     @PutMapping("/{id}/complete")
     @Transactional
-    public ResponseEntity<?> complete(@PathVariable Long id) {
+    public ResponseEntity<?> complete(@PathVariable Long id, Authentication auth) {
 
+        requireOwnOrder(id, auth);
         Order order = orderRepo.findById(id)
                 .orElseThrow(() -> new RuntimeException("Order not found"));
 
@@ -218,8 +245,10 @@ public class OwnerOrderController {
     @PatchMapping("/{id}/cancel")
     public ResponseEntity<?> cancelOrder(
             @PathVariable Long id,
-            @RequestBody(required = false) Map<String, String> body
+            @RequestBody(required = false) Map<String, String> body,
+            Authentication auth
     ) throws IOException {
+        requireOwnOrder(id, auth);
         String reason = body != null ? body.get("reason") : null;
         orderService.cancelOrderByOwner(id, reason);
 
@@ -229,7 +258,8 @@ public class OwnerOrderController {
     }
 
     @PatchMapping("/{id}/out-for-delivery")
-    public ResponseEntity<?> markOutForDelivery(@PathVariable Long id) throws IOException {
+    public ResponseEntity<?> markOutForDelivery(@PathVariable Long id, Authentication auth) throws IOException {
+        requireOwnOrder(id, auth);
         Order order = orderRepo.findById(id)
                 .orElseThrow(() -> new RuntimeException("Order not found"));
 

@@ -33,6 +33,9 @@ public class FileStorageServiceImpl implements FileStorageService {
     @Value("${cloudflare.r2.public-url}")
     private String publicUrl; // https://pub-xxxx.r2.dev
 
+    /** An upper limit for every stored picture; each page applies its own, smaller limit first. */
+    private static final long MAX_STORED_IMAGE_BYTES = 10L * 1024 * 1024;
+
     @Override
     public String store(MultipartFile file, String folder, String shopCode) {
 
@@ -40,6 +43,8 @@ public class FileStorageServiceImpl implements FileStorageService {
             if (file == null || file.isEmpty()) {
                 throw new IllegalArgumentException("File is empty");
             }
+            // every picture stored here must really be a picture (not a renamed file or an SVG with a script)
+            com.synix.uwait_backend.util.ImageUploadValidator.validate(file, MAX_STORED_IMAGE_BYTES, true, "Image");
 
             String originalName = file.getOriginalFilename();
             String extension = "";

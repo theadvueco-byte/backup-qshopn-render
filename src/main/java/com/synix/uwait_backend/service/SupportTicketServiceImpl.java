@@ -40,12 +40,27 @@ public class SupportTicketServiceImpl implements SupportTicketService {
         Order order = null;
         Shop shop = null;
 
-        if (req.getOrderId() != null) {
-            order = orderRepo.findById(req.getOrderId())
-                    .orElseThrow(() -> new RuntimeException("Order not found"));
+        // A refund request is about an order, so the order is needed
+        if (req.getType() == TicketType.REFUND && req.getOrderId() == null) {
+            throw new RuntimeException("Order ID is required for a refund request");
+        }
 
-            if (!order.getCustomerEmail().equalsIgnoreCase(req.getEmail())) {
-                throw new RuntimeException("Email does not match order");
+        if (req.getOrderId() != null) {
+            order = orderRepo.findById(req.getOrderId()).orElse(null);
+
+            // one answer for an unknown order and for somebody else's order: no order details are ever shown
+            if (order == null || order.getCustomerEmail() == null
+                    || !order.getCustomerEmail().equalsIgnoreCase(req.getEmail())) {
+                throw new RuntimeException("Order not found or email does not match.");
+            }
+
+            if (req.getType() == TicketType.REFUND) {
+                switch (order.getStatus()) {
+                    case NEW -> throw new RuntimeException("This order is not paid yet, so there is nothing to refund");
+                    case CANCELLED -> throw new RuntimeException("This order was cancelled, so there is nothing to refund");
+                    case REFUNDED -> throw new RuntimeException("This order is already refunded");
+                    default -> { }
+                }
             }
 
             shop = order.getShop();
@@ -150,7 +165,8 @@ public class SupportTicketServiceImpl implements SupportTicketService {
     @Override
     public SupportTicket getTicketForCustomer(Long id, String email) {
 
-        return ticketRepo.findByIdAndSenderEmail(id, email)
+        // capital letters and outer spaces in the email make no difference
+        return ticketRepo.findByIdAndSenderEmailIgnoreCase(id, email == null ? "" : email.trim())
                 .orElseThrow(() -> new RuntimeException("Ticket not found"));
     }
 

@@ -22,7 +22,7 @@ public interface OrderService {
 
     Long resolveOrderId(String orderIdentifier);
 
-    void sendOrderTrackOtp(Long orderId, String email);
+    void sendOrderTrackOtp(Long orderId, String email, String shopCode);
 
     Map<String, Object> verifyOrderTrackOtp(Long orderId, String email, String otp);
 

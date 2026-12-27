@@ -16,6 +16,7 @@ public class AdminAuthServiceImpl implements AdminAuthService {
 
     private final AdminRepository adminRepo;
     private final PasswordEncoder passwordEncoder;
+    private final LoginAttemptService loginAttempts;
 
     @Override
     public Admin registerAdmin(String fullName, String email, String password) {
@@ -46,14 +47,21 @@ public class AdminAuthServiceImpl implements AdminAuthService {
         return adminRepo.save(admin);
     }
 
-    public Admin loginAdmin(String email, String password) {
-        Admin admin = adminRepo.findByEmail(email)
-                .orElseThrow(() -> new RuntimeException("Admin not found"));
+    public Admin loginAdmin(String rawEmail, String password) {
+        String email = rawEmail == null ? "" : rawEmail.trim().toLowerCase();
+        String pwd = password == null ? "" : password;
 
-        if (!passwordEncoder.matches(password, admin.getPassword())) {
-            throw new RuntimeException("Invalid credentials");
+        loginAttempts.assertNotLocked("admin", email);
+
+        Admin admin = adminRepo.findByEmailIgnoreCase(email).orElse(null);
+        // one text for "no such admin", "wrong password" and "switched off"
+        if (admin == null || Boolean.FALSE.equals(admin.getActive())
+                || !passwordEncoder.matches(pwd, admin.getPassword())) {
+            loginAttempts.recordFailure("admin", email);
+            throw new RuntimeException("Invalid email or password");
         }
 
+        loginAttempts.recordSuccess("admin", email);
         return admin;
     }
 }

@@ -56,13 +56,25 @@ class DtoValidationTest {
     }
 
     @Test
-    void contactRequestRejectsBlankMessage() {
-        ContactRequest req = new ContactRequest();
-        req.setPhone("9876543210");
-        req.setMessage("   ");
+    void contactRequestMessageIsOptionalButThePhoneIsChecked() {
+        // the message is optional on the landing page form
+        ContactRequest ok = new ContactRequest();
+        ok.setPhone("+91 98765 43210");
+        ok.setMessage("   ");
+        assertTrue(validator.validate(ok).isEmpty());
+        assertEquals("+919876543210", ok.getPhone());
 
-        Set<ConstraintViolation<ContactRequest>> violations = validator.validate(req);
-        assertFalse(violations.isEmpty());
+        for (String bad : new String[]{"", "12345", "abcdefghij", "0000000000", "+001234567890", "<script>alert(1)</script>"}) {
+            ContactRequest r = new ContactRequest();
+            r.setPhone(bad);
+            r.setMessage("Hello");
+            assertFalse(validator.validate(r).isEmpty(), bad);
+        }
+
+        ContactRequest tooLong = new ContactRequest();
+        tooLong.setPhone("9876543210");
+        tooLong.setMessage("x".repeat(501));
+        assertFalse(validator.validate(tooLong).isEmpty());
     }
 }
 

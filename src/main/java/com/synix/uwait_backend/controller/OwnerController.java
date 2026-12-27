@@ -153,8 +153,11 @@ public class OwnerController {
             return ResponseEntity.badRequest().body(Map.of("message", "Maximum 5 offer banners allowed. Please delete one first."));
         }
 
-        if (file.getSize() > 1024 * 1024) {
-            return ResponseEntity.badRequest().body(Map.of("message", "File exceeds 1MB limit. Please upload an image or animated GIF under 1MB."));
+        // a real PNG, JPG, WEBP or animated GIF of 1 MB or less (a renamed file or an SVG is refused)
+        try {
+            com.synix.uwait_backend.util.ImageUploadValidator.validate(file, 1024 * 1024, true, "Offer card");
+        } catch (IllegalArgumentException e) {
+            return ResponseEntity.badRequest().body(Map.of("message", e.getMessage()));
         }
 
         String bannerUrl = fileStorageService.store(file, "banners", shop.getPublicCode());
@@ -163,13 +166,14 @@ public class OwnerController {
             int idx = banners.indexOf(replaceUrl);
             if (idx != -1) {
                 banners.set(idx, bannerUrl);
+                // only the old card of THIS shop is deleted from the storage
+                try {
+                    fileStorageService.delete(replaceUrl);
+                } catch (Exception e) {
+                    // Ignore cloud deletion errors
+                }
             } else {
                 banners.add(bannerUrl);
-            }
-            try {
-                fileStorageService.delete(replaceUrl);
-            } catch (Exception e) {
-                // Ignore cloud deletion errors
             }
         } else {
             banners.add(bannerUrl);
@@ -192,7 +196,12 @@ public class OwnerController {
         Shop shop = getShopForAuth(auth);
 
         List<String> banners = shop.getBannerUrls();
-        banners.remove(url);
+        // Only a card that belongs to this shop can be removed, and only then is the file deleted:
+        // a made-up address must never delete somebody else's picture.
+        boolean removed = banners.remove(url);
+        if (!removed) {
+            return ResponseEntity.badRequest().body(Map.of("message", "Offer banner not found"));
+        }
         shop.setBannerUrls(banners);
         shopRepo.save(shop);
 

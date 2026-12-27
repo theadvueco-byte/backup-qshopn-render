@@ -36,6 +36,11 @@ public class AuthServiceImpl implements AuthService{
     private final EmailService emailService;
     private final OtpMailSender otpMailSender;
     private final EmailNotificationService emailNotificationService;
+    private final CaptchaService captchaService;
+    private final LoginAttemptService loginAttempts;
+
+    /** Same text for a wrong email and a wrong password, so the page never says which one is wrong. */
+    private static final String BAD_LOGIN = "Invalid email or password";
     private static final String OTP_CHARS = "0123456789";
     private static final long OTP_VALID_MINUTES = 5;
     private static final long OTP_RESEND_WAIT_SECONDS = 30;
@@ -43,13 +48,25 @@ public class AuthServiceImpl implements AuthService{
     @Override
     public void register(RegisterRequest req) throws IOException {
 
+        // The code in the picture is checked here too, so a request sent without the page is refused.
+        // A challenge works once: a wrong, missing or already used code needs a new picture.
+        if (!captchaService.verify(req.getCaptchaId(), req.getCaptchaAnswer())) {
+            throw new RuntimeException("The code you entered is wrong. Please try again with the new code");
+        }
+        if (!req.getPassword().equals(req.getConfirmPassword())) {
+            throw new RuntimeException("Passwords do not match");
+        }
+
         String email = req.getEmail().trim().toLowerCase();
 
         // An account whose email was never verified can register again (the user may have lost the OTP).
-        // A verified account cannot be registered twice.
-        User user = userRepo.findByEmail(email).orElse(null);
+        // A verified account cannot be registered twice. (Capital letters in the email make no difference.)
+        User user = userRepo.findByEmailIgnoreCase(email).orElse(null);
         if (user != null && user.isEnabled()) {
             throw new RuntimeException("Email already registered");
+        }
+        if (user != null) {
+            assertNewCodeAllowed(user);
         }
         if (user == null) {
             user = new User();
@@ -59,7 +76,7 @@ public class AuthServiceImpl implements AuthService{
         }
 
         user.setFullName(req.getFullName());
-        user.setPhone(req.getPhone() == null ? null : req.getPhone().trim());
+        user.setPhone(req.getPhone() == null || req.getPhone().isBlank() ? user.getPhone() : req.getPhone().trim());
         user.setPassword(passwordEncoder.encode(req.getPassword()));
         // The account stays disabled until the OTP sent to the email is verified
         user.setEnabled(false);
@@ -107,15 +124,27 @@ public class AuthServiceImpl implements AuthService{
             throw new RuntimeException("Email already verified. Please log in.");
         }
 
-        // One new code per 30 seconds (the newest code was created 5 minutes before it expires)
+        assertNewCodeAllowed(user);
+
+        createAndSendOtp(user);
+    }
+
+    /**
+     * A new code can be asked for only every 30 seconds, and not while the account is locked
+     * after too many wrong guesses. (Used by "Resend" and by registering again with the same email.)
+     */
+    private void assertNewCodeAllowed(User user) {
         otpRepo.findTopByUserOrderByExpiryTimeDesc(user).ifPresent(last -> {
+            LocalDateTime now = LocalDateTime.now();
+            if (last.getLockedUntil() != null && last.getLockedUntil().isAfter(now)) {
+                throw new RuntimeException(OtpServiceImpl.lockedMessage(last.getLockedUntil(), now));
+            }
+            // the newest code was created 5 minutes before it expires
             LocalDateTime createdAt = last.getExpiryTime().minusMinutes(OTP_VALID_MINUTES);
-            if (createdAt.plusSeconds(OTP_RESEND_WAIT_SECONDS).isAfter(LocalDateTime.now())) {
+            if (createdAt.plusSeconds(OTP_RESEND_WAIT_SECONDS).isAfter(now)) {
                 throw new RuntimeException("Please wait a few seconds before asking for a new code");
             }
         });
-
-        createAndSendOtp(user);
     }
 
     @Override
@@ -208,26 +237,51 @@ public class AuthServiceImpl implements AuthService{
     public LoginResponse login(LoginRequest request) {
 
         String email = request.getEmail().trim().toLowerCase();
+        String password = request.getPassword() == null ? "" : request.getPassword();
 
-        User user = userRepo.findByEmailIgnoreCase(email)
-                .orElseThrow(() -> new RuntimeException("User not found"));
+        // Locked after too many wrong passwords (same for any address typed)
+        loginAttempts.assertNotLocked("login", email);
 
-        if (!user.isEnabled()) {
-            throw new RuntimeException("Email not verified");
+        User user = userRepo.findByEmailIgnoreCase(email).orElse(null);
+
+        if (user != null) {
+            if (!passwordEncoder.matches(password, user.getPassword())) {
+                loginAttempts.recordFailure("login", email);
+                throw new RuntimeException(BAD_LOGIN);
+            }
+            // The password is right, so it is safe to say what is missing
+            if (!user.isEnabled()) {
+                throw new RuntimeException("Email not verified");
+            }
+            loginAttempts.recordSuccess("login", email);
+            String token = jwtUtil.generateToken(user);
+            return new LoginResponse(token, user.getRole().name(), user.getFullName(), user.isOnboarded());
         }
 
-        if (!passwordEncoder.matches(request.getPassword(), user.getPassword())) {
-            throw new RuntimeException("Invalid credentials");
+        // Not a shop owner: it may be an administrator signing in on the same page
+        Admin admin = adminRepo.findByEmailIgnoreCase(email).orElse(null);
+        if (admin != null && !Boolean.FALSE.equals(admin.getActive())
+                && passwordEncoder.matches(password, admin.getPassword())) {
+            loginAttempts.recordSuccess("login", email);
+            String token = jwtUtil.generateToken(admin.getEmail(), "ADMIN");
+            return new LoginResponse(token, "ADMIN", admin.getFullName(), true);
         }
 
-        String token = jwtUtil.generateToken(user);
+        // Unknown email: do the same password work as a known one, so the time does not give it away
+        passwordEncoder.matches(password, dummyHash());
+        loginAttempts.recordFailure("login", email);
+        throw new RuntimeException(BAD_LOGIN);
+    }
 
-        return new LoginResponse(
-                token,
-                user.getRole().name(),
-                user.getFullName(),
-                user.isOnboarded()
-        );
+    private volatile String dummyHash;
+
+    private String dummyHash() {
+        String h = dummyHash;
+        if (h == null) {
+            h = passwordEncoder.encode("not-a-real-password");
+            dummyHash = h;
+        }
+        return h;
     }
 
 }

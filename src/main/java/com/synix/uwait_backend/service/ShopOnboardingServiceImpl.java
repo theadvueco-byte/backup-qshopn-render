@@ -7,7 +7,9 @@ import com.synix.uwait_backend.repository.PaymentProofAuditRepository;
 import com.synix.uwait_backend.repository.ShopRepository;
 import com.synix.uwait_backend.repository.UserRepository;
 import com.synix.uwait_backend.service.emailsend.EmailService;
+import com.synix.uwait_backend.util.ImageUploadValidator;
 import com.synix.uwait_backend.util.PaymentImageValidator;
+import com.synix.uwait_backend.util.ShopInputRules;
 import jakarta.transaction.Transactional;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
@@ -23,6 +25,10 @@ import java.util.Map;
 @Service
 @RequiredArgsConstructor
 public class ShopOnboardingServiceImpl implements ShopOnboardingService{
+
+    /** The pages say "Max 2MB" for the logo and 1MB for the banner. */
+    static final long LOGO_MAX_BYTES = 2L * 1024 * 1024;
+    static final long BANNER_MAX_BYTES = 1024 * 1024;
 
     private final AdminNotificationService adminNotificationService;
     private final AdminRepository adminRepo;
@@ -72,11 +78,16 @@ public class ShopOnboardingServiceImpl implements ShopOnboardingService{
         User owner = userRepository.findByEmail(email)
                 .orElseThrow(() -> new RuntimeException("User not found"));
 
+        // the same rules as the pages: a clear message instead of saving anything typed
+        String cleanName = ShopInputRules.shopName(name);
+        String cleanCategory = ShopInputRules.category(category);
+        String cleanWhatsapp = ShopInputRules.whatsapp(whatsapp);
+
         Shop shop = getOrCreate(owner); // ✅ pass USER, not email
 
-        shop.setShopName(name);
-        shop.setCategory(category);
-        shop.setWhatsappNumber(whatsapp);
+        shop.setShopName(cleanName);
+        shop.setCategory(cleanCategory);
+        shop.setWhatsappNumber(cleanWhatsapp);
 
         if (shop.getPublicCode() == null) {
             shop.setPublicCode(generatePublicCode());
@@ -116,6 +127,16 @@ public class ShopOnboardingServiceImpl implements ShopOnboardingService{
     @Override
     @Transactional
     public Map<String, String> saveBranding(String email, MultipartFile logo, MultipartFile banner, String bio, String insta, Boolean removeBanner) {
+        // check everything first, so a wrong value changes nothing (the old logo, banner and text stay)
+        String cleanBio = ShopInputRules.bio(bio);
+        String cleanInsta = ShopInputRules.instagram(insta);
+        if (logo != null && !logo.isEmpty()) {
+            ImageUploadValidator.validate(logo, LOGO_MAX_BYTES, false, "Logo");
+        }
+        if (!Boolean.TRUE.equals(removeBanner) && banner != null && !banner.isEmpty()) {
+            ImageUploadValidator.validate(banner, BANNER_MAX_BYTES, false, "Banner image");
+        }
+
         Shop shop = getOrCreate(email);
 
         // 1. Ensure publicCode exists (QR MUST depend on this)
@@ -124,9 +145,6 @@ public class ShopOnboardingServiceImpl implements ShopOnboardingService{
         }
 
         if (logo != null && !logo.isEmpty()) {
-            if (logo.getSize() > 1024 * 1024) {
-                throw new IllegalArgumentException("Logo exceeds 1MB limit. Please upload a file under 1MB.");
-            }
             // delete old logo
             if (shop.getLogoPath() != null) {
                 fileStorageService.delete(shop.getLogoPath());
@@ -142,9 +160,6 @@ public class ShopOnboardingServiceImpl implements ShopOnboardingService{
                 shop.setHeaderBannerUrl(null);
             }
         } else if (banner != null && !banner.isEmpty()) {
-            if (banner.getSize() > 1024 * 1024) {
-                throw new IllegalArgumentException("Banner image exceeds 1MB limit. Please upload a file under 1MB.");
-            }
             // delete old banner
             if (shop.getHeaderBannerUrl() != null) {
                 fileStorageService.delete(shop.getHeaderBannerUrl());
@@ -154,8 +169,8 @@ public class ShopOnboardingServiceImpl implements ShopOnboardingService{
             shop.setHeaderBannerUrl(bannerPath);
         }
 
-        shop.setShortBio(bio);
-        shop.setInstagramId(insta);
+        shop.setShortBio(cleanBio);
+        shop.setInstagramId(cleanInsta);
         shopRepository.save(shop);
 
         Map<String, String> result = new HashMap<>();

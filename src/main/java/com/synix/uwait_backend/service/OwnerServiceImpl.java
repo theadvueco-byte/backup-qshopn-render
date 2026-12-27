@@ -41,6 +41,9 @@ public class OwnerServiceImpl implements OwnerService {
     private final PasswordEncoder passwordEncoder;
     private final StockHistoryRepository stockHistoryRepo;
     private final FeatureGuardService featureGuard;
+    private final RefreshTokenService refreshTokenService;
+    private final LoginAttemptService loginAttempts;
+    private final java.security.SecureRandom secureRandom = new java.security.SecureRandom();
 
     //smtp email service for sending account deletion confirmation emails with otp
     private final EmailNotificationService emailNotificationService;
@@ -609,12 +612,14 @@ public List<TopProductResponse> getTopProducts(String ownerEmail) {
         // Remove old OTPs
         otpRepository.deleteByUser(user);
 
-        String otp = String.valueOf((int)(Math.random() * 900000) + 100000);
+        String otp = String.format("%06d", secureRandom.nextInt(1_000_000));
 
         EmailOtp emailOtp = new EmailOtp();
         emailOtp.setOtp(otp);
+        emailOtp.setPurpose("DELETE");
         emailOtp.setExpiryTime(LocalDateTime.now().plusMinutes(10));
         emailOtp.setVerified(false);
+        emailOtp.setAttempts(0);
         emailOtp.setUser(user);
 
         otpRepository.save(emailOtp);
@@ -628,8 +633,9 @@ public List<TopProductResponse> getTopProducts(String ownerEmail) {
        // emailService.sendOtp(user.getEmail(), otp);
     }
 
+    // noRollbackFor: wrong-guess counts must be saved even though an error is thrown
     @Override
-    @Transactional
+    @Transactional(dontRollbackOn = RuntimeException.class)
     public void confirmAccountDeletion(
             String ownerEmail,
             DeleteAccountConfirmRequest req
@@ -640,29 +646,37 @@ public List<TopProductResponse> getTopProducts(String ownerEmail) {
 
         boolean verified = false;
 
+        // too many wrong tries: blocked for a while (password and code together)
+        loginAttempts.assertNotLocked("delete", ownerEmail);
+
         // 🔹 PASSWORD CHECK
-        if (req.getPassword() != null) {
+        if (req.getPassword() != null && !req.getPassword().isEmpty()) {
             if (!passwordEncoder.matches(req.getPassword(), user.getPassword())) {
+                loginAttempts.recordFailure("delete", ownerEmail);
                 throw new RuntimeException("Invalid password");
             }
             verified = true;
         }
 
         // 🔹 OTP CHECK
-        if (!verified && req.getOtp() != null) {
+        if (!verified && req.getOtp() != null && !req.getOtp().isEmpty()) {
 
+            // only a code that was asked for in order to delete the account counts
             EmailOtp otp = otpRepository
                     .findTopByUserOrderByExpiryTimeDesc(user)
-                    .orElseThrow(() -> new RuntimeException("OTP not found"));
+                    .filter(code -> "DELETE".equals(code.getPurpose()))
+                    .orElseThrow(() -> new RuntimeException("OTP not found. Please request a new code"));
 
             if (otp.isVerified())
                 throw new RuntimeException("OTP already used");
 
             if (otp.getExpiryTime().isBefore(LocalDateTime.now()))
-                throw new RuntimeException("OTP expired");
+                throw new RuntimeException("OTP expired. Please request a new code");
 
-            if (!otp.getOtp().equals(req.getOtp()))
+            if (!otp.getOtp().equals(req.getOtp())) {
+                loginAttempts.recordFailure("delete", ownerEmail);
                 throw new RuntimeException("Invalid OTP");
+            }
 
             otp.setVerified(true);
             verified = true;
@@ -675,6 +689,10 @@ public List<TopProductResponse> getTopProducts(String ownerEmail) {
         otpRepository.deleteByUser(user);
         shopRepo.deleteByOwnerEmail(ownerEmail);
         userRepository.delete(user);
+
+        // the owner is signed out everywhere and the address cannot log in again
+        refreshTokenService.revokeAllForUser(ownerEmail);
+        loginAttempts.recordSuccess("delete", ownerEmail);
     }
 
 

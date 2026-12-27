@@ -38,7 +38,7 @@ class PublicOrderControllerTest {
 
     @BeforeEach
     void setUp() {
-        controller = new PublicOrderController(orderService, shopRepo, categoryRepo);
+        controller = new PublicOrderController(orderService, shopRepo, categoryRepo, new com.synix.uwait_backend.service.OrderTrackAccess());
     }
 
     @Test

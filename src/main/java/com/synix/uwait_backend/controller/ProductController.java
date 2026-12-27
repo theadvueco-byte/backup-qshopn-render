@@ -71,6 +71,10 @@ public class ProductController {
         // Category
         Category category = categoryRepo.findById(categoryId)
                 .orElseThrow(() -> new RuntimeException("Category not found"));
+        // a product can only use a category of its own shop
+        if (category.getShop() == null || !category.getShop().getId().equals(shop.getId())) {
+            throw new RuntimeException("Category not found");
+        }
 
         // 🔐 PRODUCT OFFER CHECK
         if (offerPercent != null) {
@@ -262,6 +266,10 @@ public class ProductController {
 
         Category category = categoryRepo.findById(categoryId)
                 .orElseThrow(() -> new RuntimeException("Category not found"));
+        // a product can only use a category of its own shop
+        if (category.getShop() == null || !category.getShop().getId().equals(shop.getId())) {
+            throw new RuntimeException("Category not found");
+        }
         p.setCategory(category);
 
         if (image != null) {

@@ -27,7 +27,9 @@ public class PublicSupportController {
     private final EmailNotificationService emailNotificationService;
 
     @PostMapping
-    public ResponseEntity<?> raise(@Valid @RequestBody SupportTicketRequest req) throws IOException {
+    public ResponseEntity<?> raise(@Valid @RequestBody SupportTicketRequest req,
+                                   jakarta.servlet.http.HttpServletRequest http) throws IOException {
+        limit(http, "ticket-raise");
         SupportTicket ticket = service.raiseTicket(req);
         return ResponseEntity.ok(Map.of(
                 "ticketId", ticket.getId(),
@@ -35,16 +37,35 @@ public class PublicSupportController {
         ));
     }
 
+    /** At most 20 calls a minute from one address (stops many tickets at once and guessing of ticket numbers). */
+    private static void limit(jakarta.servlet.http.HttpServletRequest request, String name) {
+        String forwarded = request.getHeader("X-Forwarded-For");
+        String ip = forwarded != null && !forwarded.isBlank() ? forwarded.split(",")[0].trim() : request.getRemoteAddr();
+        if (!com.synix.uwait_backend.util.RateLimiter.tryAcquire(name + ":" + ip, 20, 60_000L)) {
+            throw new com.synix.uwait_backend.exception.TooManyRequestsException("Too many requests. Please wait a minute and try again");
+        }
+    }
+
     @GetMapping("/{id}")
     public ResponseEntity<?> track(
             @PathVariable Long id,
-            @RequestParam String email
+            @RequestParam String email,
+            jakarta.servlet.http.HttpServletRequest http
     ) {
+        limit(http, "ticket-track");
         return ResponseEntity.ok(service.getTicketForCustomer(id, email));
     }
 
     @PostMapping("/contact")
-    public ResponseEntity<?> contact(@Valid @RequestBody ContactRequest request) {
+    public ResponseEntity<?> contact(@Valid @RequestBody ContactRequest request,
+                                     jakarta.servlet.http.HttpServletRequest http) {
+
+        // at most 5 requests a minute from one address, so the inbox cannot be flooded
+        String forwarded = http.getHeader("X-Forwarded-For");
+        String ip = forwarded != null && !forwarded.isBlank() ? forwarded.split(",")[0].trim() : http.getRemoteAddr();
+        if (!com.synix.uwait_backend.util.RateLimiter.tryAcquire("contact:" + ip, 5, 60_000L)) {
+            throw new com.synix.uwait_backend.exception.TooManyRequestsException("Too many requests. Please wait a minute and try again");
+        }
 
         try {
 //            emailService.sendSimpleContactEmail(
@@ -55,7 +76,7 @@ public class PublicSupportController {
             emailNotificationService.sendMail(
                     "theadvue@qshopn.com",
                     " Contact Request from " + request.getPhone(),
-                    request.getMessage()
+                    request.getMessage() == null || request.getMessage().isBlank() ? "(no message)" : request.getMessage()
             );
 
             return ResponseEntity.ok("Sent successfully");

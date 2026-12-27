@@ -17,4 +17,6 @@ public interface SupportTicketRepository extends JpaRepository<SupportTicket, Lo
     List<SupportTicket> findByTarget(TicketTarget target);
 
     Optional<SupportTicket> findByIdAndSenderEmail(Long id, String senderEmail);
+
+    Optional<SupportTicket> findByIdAndSenderEmailIgnoreCase(Long id, String senderEmail);
 }

@@ -135,7 +135,9 @@ private final EmailNotificationService emailNotificationService;
     @Value("${order.return.window-days:7}")
     private int returnWindowDays;
 
-    private record TrackOtpEntry(String otp, LocalDateTime expiresAt) {}
+    private record TrackOtpEntry(String otp, LocalDateTime expiresAt, int wrongAttempts, LocalDateTime lockedUntil) {}
+
+    private final OrderTrackAccess orderTrackAccess;
     private final Map<String, TrackOtpEntry> trackOtpStore = new ConcurrentHashMap<>();
     private final SecureRandom otpRandom = new SecureRandom();
 
@@ -143,24 +145,42 @@ private final EmailNotificationService emailNotificationService;
         return orderId + ":" + email.trim().toLowerCase();
     }
 
+    /** The same words for a wrong order number, a wrong email and an order of another shop. */
+    static final String TRACK_NOT_FOUND = "Order not found or email does not match.";
+    static final int TRACK_MAX_WRONG = 5;
+    static final long TRACK_LOCK_MINUTES = 10;
+    static final long TRACK_RESEND_SECONDS = 30;
+
     @Override
-    public void sendOrderTrackOtp(Long orderId, String email) {
+    public void sendOrderTrackOtp(Long orderId, String email, String shopCode) {
         if (orderId == null || email == null || email.isBlank()) {
             throw new RuntimeException("Order ID and email are required");
         }
 
-        Order order = orderRepo.findById(orderId)
-                .orElseThrow(() -> new RuntimeException("Order not found"));
+        Order order = orderRepo.findById(orderId).orElse(null);
 
-        if (order.getCustomerEmail() == null || !order.getCustomerEmail().equalsIgnoreCase(email.trim())) {
-            throw new RuntimeException("Email does not match order");
+        if (order == null
+                || order.getCustomerEmail() == null
+                || !order.getCustomerEmail().equalsIgnoreCase(email.trim())
+                || order.getShop() == null
+                || shopCode == null
+                || !shopCode.equalsIgnoreCase(order.getShop().getPublicCode())) {
+            throw new RuntimeException(TRACK_NOT_FOUND);
         }
 
-        String otp = String.valueOf(100000 + otpRandom.nextInt(900000));
-        trackOtpStore.put(
-                buildTrackOtpKey(orderId, email),
-                new TrackOtpEntry(otp, LocalDateTime.now().plusMinutes(5))
-        );
+        String key = buildTrackOtpKey(orderId, email);
+        TrackOtpEntry previous = trackOtpStore.get(key);
+        LocalDateTime now = LocalDateTime.now();
+        if (previous != null && previous.lockedUntil() != null && previous.lockedUntil().isAfter(now)) {
+            throw new RuntimeException("Too many wrong attempts. Please try again after " + TRACK_LOCK_MINUTES + " minutes");
+        }
+        if (previous != null && previous.lockedUntil() == null
+                && previous.expiresAt().minusMinutes(5).plusSeconds(TRACK_RESEND_SECONDS).isAfter(now)) {
+            throw new RuntimeException("Please wait a few seconds before asking for a new OTP");
+        }
+
+        String otp = String.format("%06d", otpRandom.nextInt(1_000_000));
+        trackOtpStore.put(key, new TrackOtpEntry(otp, now.plusMinutes(5), 0, null));
 
         String shopName = order.getShop() != null ? order.getShop().getShopName() : "Qshopn";
         String displayOrderNo = order.getFormattedOrderNumber();
@@ -200,21 +220,36 @@ private final EmailNotificationService emailNotificationService;
 
         String key = buildTrackOtpKey(orderId, email);
         TrackOtpEntry entry = trackOtpStore.get(key);
+        LocalDateTime now = LocalDateTime.now();
         if (entry == null) {
             throw new RuntimeException("OTP not requested or expired. Please request a new OTP.");
         }
 
-        if (LocalDateTime.now().isAfter(entry.expiresAt())) {
+        if (entry.lockedUntil() != null && entry.lockedUntil().isAfter(now)) {
+            throw new RuntimeException("Too many wrong attempts. Please try again after " + TRACK_LOCK_MINUTES + " minutes");
+        }
+
+        if (now.isAfter(entry.expiresAt())) {
             trackOtpStore.remove(key);
             throw new RuntimeException("OTP expired. Please request a new OTP.");
         }
 
         if (!entry.otp().equals(otp.trim())) {
-            throw new RuntimeException("Invalid OTP");
+            int wrong = entry.wrongAttempts() + 1;
+            if (wrong >= TRACK_MAX_WRONG) {
+                trackOtpStore.put(key, new TrackOtpEntry(entry.otp(), entry.expiresAt(), wrong, now.plusMinutes(TRACK_LOCK_MINUTES)));
+                throw new RuntimeException("Too many wrong attempts. Please try again after " + TRACK_LOCK_MINUTES + " minutes");
+            }
+            trackOtpStore.put(key, new TrackOtpEntry(entry.otp(), entry.expiresAt(), wrong, null));
+            int left = TRACK_MAX_WRONG - wrong;
+            throw new RuntimeException("Invalid OTP. " + left + (left == 1 ? " attempt" : " attempts") + " left");
         }
 
+        // the code works once; the page then gets a token to look at (and change) this order for a while
         trackOtpStore.remove(key);
-        return getPublicOrderStatus(orderId, email.trim());
+        Map<String, Object> result = new HashMap<>(getPublicOrderStatus(orderId, email.trim()));
+        result.put("trackToken", orderTrackAccess.grant(orderId, email));
+        return result;
     }
 
     /* ================= PUBLIC PRODUCTS ================= */
@@ -250,11 +285,11 @@ private final EmailNotificationService emailNotificationService;
     @Override
     public Map<String, Object> getPublicOrderStatus(Long orderId, String email) {
 
-        Order order = orderRepo.findById(orderId)
-                .orElseThrow(() -> new RuntimeException("Order not found"));
+        Order order = orderRepo.findById(orderId).orElse(null);
 
-        if (!order.getCustomerEmail().equalsIgnoreCase(email)) {
-            throw new RuntimeException("Email does not match order");
+        if (order == null || order.getCustomerEmail() == null || email == null
+                || !order.getCustomerEmail().equalsIgnoreCase(email.trim())) {
+            throw new RuntimeException(TRACK_NOT_FOUND);
         }
 
         Map<String, Object> result = new HashMap<>();
