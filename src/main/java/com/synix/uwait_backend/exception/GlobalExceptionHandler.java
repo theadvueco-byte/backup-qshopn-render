@@ -296,7 +296,7 @@ public class GlobalExceptionHandler {
         body.put("message", msg);
         body.put("status", status.value());
         body.put("correlationId", correlationId);
-        body.put("timestamp", LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss")));
+        body.put("timestamp", LocalDateTime.now(java.time.ZoneId.of("Asia/Kolkata")).format(DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss")));
         if (request != null) {
             body.put("path", request.getRequestURI());
         }

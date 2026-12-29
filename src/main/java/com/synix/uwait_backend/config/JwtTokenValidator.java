@@ -34,6 +34,7 @@ public class JwtTokenValidator extends OncePerRequestFilter {
                 || path.startsWith("/auth/forgot-password")
                 || path.startsWith("/auth/reset-password")
                 || path.startsWith("/api/public")
+                || path.startsWith("/api/webhooks")
                 || path.startsWith("/shops")
                 || path.startsWith("/products")
                 || path.startsWith("/reviews")

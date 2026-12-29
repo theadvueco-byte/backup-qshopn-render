@@ -36,6 +36,7 @@ public class PublicShopResponse {
     private String OwnerName;
     private String ShopPlanStatus;
     private String location;
+    private Boolean upiConfigured;
 
     public static PublicShopResponse from(Shop shop) {
         PublicShopResponse r = new PublicShopResponse();
@@ -58,6 +59,7 @@ public class PublicShopResponse {
         r.setActive(shop.isActive());
         r.setFullAddress(shop.getFullAddress());
         r.setLocation(shop.getGpsLocation());
+        r.setUpiConfigured(shop.getUpiId() != null && !shop.getUpiId().isBlank());
 
         r.setArea(shop.getArea());
         r.setCity(shop.getCity());

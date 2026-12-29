@@ -32,16 +32,11 @@ public class AdminAuthServiceImpl implements AdminAuthService {
 
 
 
-        List<Admin> admins = adminRepo.findAll();
-
-        for (Admin ad : admins) {
-            adminNotificationService.createNotification(
-                    ad,
-                    "New admin '" + fullName + "' registered with email '" + email + "'.",
-                    "New Admin Registration",
-                    NotificationSourceType.SYSTEM
-            );
-        }
+        adminNotificationService.notifyAllAdmins(
+                "New admin '" + fullName + "' registered with email '" + email + "'.",
+                "New Admin Registration",
+                NotificationSourceType.SYSTEM
+        );
 
         return adminRepo.save(admin);
     }

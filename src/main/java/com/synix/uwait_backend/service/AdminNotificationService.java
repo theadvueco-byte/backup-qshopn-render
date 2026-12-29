@@ -17,6 +17,12 @@ public interface AdminNotificationService {
             NotificationSourceType sourceType
     );
 
+    void notifyAllAdmins(
+            String title,
+            String message,
+            NotificationSourceType sourceType
+    );
+
     void markAsRead(Long notificationId);
 
     void deleteNotification(Long notificationId);

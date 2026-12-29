@@ -9,6 +9,7 @@ import com.synix.uwait_backend.model.Shop;
 import com.synix.uwait_backend.model.subscription.Subscription;
 import com.synix.uwait_backend.model.subscription.SubscriptionPlan;
 import com.synix.uwait_backend.repository.CategoryRepository;
+import com.synix.uwait_backend.repository.OrderRepository;
 import com.synix.uwait_backend.repository.ShopRepository;
 import com.synix.uwait_backend.service.OrderService;
 import org.junit.jupiter.api.BeforeEach;
@@ -33,12 +34,13 @@ class PublicOrderControllerTest {
     @Mock private OrderService orderService;
     @Mock private ShopRepository shopRepo;
     @Mock private CategoryRepository categoryRepo;
+    @Mock private OrderRepository orderRepo;
 
     private PublicOrderController controller;
 
     @BeforeEach
     void setUp() {
-        controller = new PublicOrderController(orderService, shopRepo, categoryRepo);
+        controller = new PublicOrderController(orderService, shopRepo, categoryRepo, orderRepo);
     }
 
     @Test
@@ -115,5 +117,25 @@ class PublicOrderControllerTest {
         Map<String, Object> body = (Map<String, Object>) res.getBody();
         assertNotNull(body);
         assertEquals(55L, body.get("orderId"));
+    }
+
+    @Test
+    void payViaUpiReturnsLinkAndBackendExpiryMetadata() {
+        Shop shop = new Shop();
+        shop.setPublicCode("SHOP123");
+        Order order = new Order();
+        order.setId(45L);
+        order.setShop(shop);
+
+        when(orderRepo.findById(45L)).thenReturn(Optional.of(order));
+        when(orderService.generateUpiLink(45L)).thenReturn("upi://pay?pa=demo@upi&am=99.50");
+
+        ResponseEntity<?> res = controller.payViaUpi("SHOP123", 45L);
+        @SuppressWarnings("unchecked")
+        Map<String, Object> body = (Map<String, Object>) res.getBody();
+        assertNotNull(body);
+        assertEquals("upi://pay?pa=demo@upi&am=99.50", body.get("upiLink"));
+        assertEquals(300, body.get("expiresInSeconds"));
+        assertNotNull(body.get("expiresAt"));
     }
 }

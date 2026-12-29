@@ -4,9 +4,10 @@ import com.synix.uwait_backend.model.Admin;
 import com.synix.uwait_backend.model.AdminNotification;
 import com.synix.uwait_backend.model.NotificationSourceType;
 import com.synix.uwait_backend.repository.AdminNotificationRepository;
-import jakarta.transaction.Transactional;
+import com.synix.uwait_backend.repository.AdminRepository;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.util.List;
 
@@ -15,15 +16,18 @@ import java.util.List;
 public class AdminNotificationServiceImpl implements AdminNotificationService {
 
     private final AdminNotificationRepository notificationRepo;
+    private final AdminRepository adminRepo;
 
     // 🔹 Get all notifications for admin
     @Override
+    @Transactional(readOnly = true)
     public List<AdminNotification> getNotifications(Admin admin) {
         return notificationRepo.findByAdminOrderByCreatedAtDesc(admin);
     }
 
     // 🔹 Create notification
     @Override
+    @Transactional
     public void createNotification(
             Admin admin,
             String title,
@@ -37,6 +41,26 @@ public class AdminNotificationServiceImpl implements AdminNotificationService {
         notification.setSourceType(sourceType);
 
         notificationRepo.save(notification);
+    }
+
+    @Override
+    @Transactional
+    public void notifyAllAdmins(String title, String message, NotificationSourceType sourceType) {
+        List<Admin> admins = adminRepo.findAll();
+        if (admins.isEmpty()) {
+            return;
+        }
+        List<AdminNotification> batch = admins.stream()
+                .map(admin -> {
+                    AdminNotification notification = new AdminNotification();
+                    notification.setAdmin(admin);
+                    notification.setTitle(title);
+                    notification.setMessage(message);
+                    notification.setSourceType(sourceType);
+                    return notification;
+                })
+                .toList();
+        notificationRepo.saveAll(batch);
     }
 
     // 🔹 Mark as read

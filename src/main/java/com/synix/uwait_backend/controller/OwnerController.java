@@ -7,6 +7,7 @@ import com.synix.uwait_backend.dto.DeleteAccountConfirmRequest;
 import com.synix.uwait_backend.dto.PaymentResponse;
 import com.synix.uwait_backend.dto.ShopResponse;
 import com.synix.uwait_backend.dto.ownerorder.ShopOfferRequest;
+import com.synix.uwait_backend.model.RequestStatus;
 import com.synix.uwait_backend.model.Shop;
 import com.synix.uwait_backend.model.ShopStatus;
 import com.synix.uwait_backend.model.User;
@@ -47,6 +48,24 @@ public class OwnerController {
     private final UserRepository userRepository;
     private final ShopRepository shopRepo;
     private final PromoCodeService promoCodeService;
+
+    private static final int PROMO_RATE_LIMIT_MAX = 10;
+    private static final long PROMO_RATE_WINDOW_MS = 60_000L;
+    private final Map<String, java.util.Deque<Long>> promoAttempts = new java.util.concurrent.ConcurrentHashMap<>();
+
+    private void enforcePromoRateLimit(String ownerEmail) {
+        long now = System.currentTimeMillis();
+        java.util.Deque<Long> deque = promoAttempts.computeIfAbsent(ownerEmail, k -> new java.util.ArrayDeque<>());
+        synchronized (deque) {
+            while (!deque.isEmpty() && now - deque.peekFirst() > PROMO_RATE_WINDOW_MS) {
+                deque.pollFirst();
+            }
+            if (deque.size() >= PROMO_RATE_LIMIT_MAX) {
+                throw new IllegalArgumentException("Too many promo code attempts. Please wait a minute and try again.");
+            }
+            deque.addLast(now);
+        }
+    }
     private final PlanConfig planConfig;
     private final ShopOnboardingService service;
     private final FileStorageService fileStorageService;
@@ -192,6 +211,14 @@ public class OwnerController {
         Shop shop = getShopForAuth(auth);
 
         List<String> banners = shop.getBannerUrls();
+        boolean ownsUrl = (banners != null && banners.contains(url))
+                || (url != null && shop.getPublicCode() != null && url.contains("/banners/" + shop.getPublicCode() + "/"));
+        if (!ownsUrl) {
+            throw new org.springframework.web.server.ResponseStatusException(
+                    org.springframework.http.HttpStatus.FORBIDDEN,
+                    "Unauthorized access to banner"
+            );
+        }
         banners.remove(url);
         shop.setBannerUrls(banners);
         shopRepo.save(shop);
@@ -265,7 +292,15 @@ public class OwnerController {
 
 
     @GetMapping("/shops/{publicCode}/qr")
-    public ResponseEntity<byte[]> downloadQr(@PathVariable String publicCode) throws IOException {
+    public ResponseEntity<byte[]> downloadQr(@PathVariable String publicCode, Authentication auth) throws IOException {
+
+        Shop ownerShop = getShopForAuth(auth);
+        if (ownerShop.getPublicCode() == null || !ownerShop.getPublicCode().equalsIgnoreCase(publicCode)) {
+            throw new org.springframework.web.server.ResponseStatusException(
+                    org.springframework.http.HttpStatus.FORBIDDEN,
+                    "Unauthorized access to another shop's QR"
+            );
+        }
 
         Shop shop = shopRepo.findByPublicCode(publicCode)
                 .orElseThrow(() -> new RuntimeException("Shop not found"));
@@ -305,11 +340,25 @@ public class OwnerController {
         Subscription sub = subscriptionRepo.findByShop(shop)
                 .orElseThrow(() -> new RuntimeException("Subscription not found"));
 
+        String billingCycle = switch (sub.getPlan()) {
+            case RETAIL, GROWTH -> "1 Month";
+            case BUSINESS -> "1 Year";
+            case FREE_TRIAL -> "30 Days";
+        };
+
+        String paymentMethod = subscriptionService.getBillingHistory(auth.getName()).stream()
+                .filter(b -> b.getStatus() == RequestStatus.SUCCESS)
+                .findFirst()
+                .map(b -> b.getPayment())
+                .orElse("");
+
         return ResponseEntity.ok(Map.of(
                 "plan", sub.getPlan(),
                 "status", sub.getStatus(),
-                "startDate",sub.getStartDate(),
-                "expiryDate", sub.getExpiryDate()
+                "startDate", sub.getStartDate(),
+                "expiryDate", sub.getExpiryDate(),
+                "billingCycle", billingCycle,
+                "paymentMethod", paymentMethod
         ));
     }
 
@@ -336,6 +385,7 @@ public class OwnerController {
             @RequestParam String promoCode,
             Authentication auth
     ) {
+        enforcePromoRateLimit(auth.getName());
         Double amount = planConfig.getPlanAmount(plan);
         return ResponseEntity.ok(
                 promoCodeService.validateForSubscription(
@@ -364,7 +414,14 @@ public class OwnerController {
                     auth.getName(),
                     null
             );
-            amount = Math.max(1.0, BigDecimal.valueOf(amount).subtract(redeemed.appliedAmount()).doubleValue());
+            amount = Math.max(0.0, BigDecimal.valueOf(amount).subtract(redeemed.appliedAmount()).doubleValue());
+        }
+
+        if (amount <= 0.0) {
+            subscriptionService.activateFreePromoOrder(shop, plan);
+            PaymentResponse response = new PaymentResponse();
+            response.setPayment_url("/dashboard/subscription?success=true");
+            return ResponseEntity.ok(response);
         }
 
         PaymentResponse response =

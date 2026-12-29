@@ -68,15 +68,11 @@ public class AuthServiceImpl implements AuthService{
 
         createAndSendOtp(user);
 
-        List<Admin> admins = adminRepo.findAll();
-        for (Admin admin : admins) {
-            adminNotificationService.createNotification(
-                    admin,
-                    "New User Registration",
-                    "New user registered: " + user.getFullName() + " (" + user.getEmail() + ")",
-                    NotificationSourceType.SHOP_OWNER
-            );
-        }
+        adminNotificationService.notifyAllAdmins(
+                "New User Registration",
+                "New user registered: " + user.getFullName() + " (" + user.getEmail() + ")",
+                NotificationSourceType.SHOP_OWNER
+        );
 
     }
 

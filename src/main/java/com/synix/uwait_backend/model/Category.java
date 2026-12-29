@@ -10,7 +10,12 @@ import lombok.Setter;
 import java.time.LocalDateTime;
 
 @Entity
-@Table(name = "categories")
+@Table(
+        name = "categories",
+        indexes = {
+                @Index(name = "idx_category_shop", columnList = "shop_id")
+        }
+)
 @Getter
 @Setter
 @NoArgsConstructor

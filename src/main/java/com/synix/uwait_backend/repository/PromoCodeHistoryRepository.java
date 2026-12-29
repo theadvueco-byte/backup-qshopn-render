@@ -28,5 +28,9 @@ public interface PromoCodeHistoryRepository extends JpaRepository<PromoCodeHisto
             PromoHistoryAction action,
             String actorEmail
     );
+
+    List<PromoCodeHistory> findByOrderIdAndAction(Long orderId, PromoHistoryAction action);
+
+    void deleteByPromoCode(PromoCode promoCode);
 }
 

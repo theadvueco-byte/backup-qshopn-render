@@ -15,7 +15,8 @@ import java.util.List;
         indexes = {
                 @Index(name = "idx_order_status", columnList = "status"),
                 @Index(name = "idx_order_shop", columnList = "shop_id"),
-                @Index(name = "idx_order_created", columnList = "createdAt")
+                @Index(name = "idx_order_created", columnList = "createdAt"),
+                @Index(name = "idx_order_shop_status_created", columnList = "shop_id, status, createdAt")
         }
 )
 @Getter
@@ -80,6 +81,21 @@ public class Order {
 
     @Column(name = "verification_notes", length = 500)
     private String verificationNotes;
+
+    @Column(name = "pay_later")
+    private Boolean payLater = false;
+
+    @Column(name = "payment_reminder_due_at")
+    private LocalDateTime paymentReminderDueAt;
+
+    @Column(name = "payment_reminder_sent_at")
+    private LocalDateTime paymentReminderSentAt;
+
+    @Column(name = "payment_reminder_attempts")
+    private Integer paymentReminderAttempts = 0;
+
+    @Column(name = "payment_reminder_last_error", length = 500)
+    private String paymentReminderLastError;
 
     @ManyToOne(fetch = FetchType.EAGER, optional = false)
     @JoinColumn(name = "shop_id", nullable = false)

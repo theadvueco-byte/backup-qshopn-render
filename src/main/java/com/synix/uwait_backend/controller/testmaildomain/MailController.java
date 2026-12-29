@@ -6,8 +6,10 @@ import com.synix.uwait_backend.service.EmailNotificationService;
 import com.synix.uwait_backend.service.emailsend.EmailService;
 import com.synix.uwait_backend.service.emailsend.EmailTemplateRenderer;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.context.annotation.Profile;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
 
 import java.math.BigDecimal;
@@ -16,6 +18,8 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 
 @RestController
+@Profile("dev")
+@PreAuthorize("hasRole('ADMIN')")
 @RequestMapping("/mail")
 public class MailController {
 

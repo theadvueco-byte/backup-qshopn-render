@@ -146,15 +146,16 @@ public class AdminController {
                 .orElseThrow(() -> new RuntimeException("Subscription not found"));
 
         // Orders used (current month)
+        java.time.ZoneId istZone = java.time.ZoneId.of("Asia/Kolkata");
         LocalDateTime monthStart =
-                LocalDate.now().withDayOfMonth(1).atStartOfDay();
+                LocalDate.now(istZone).withDayOfMonth(1).atStartOfDay();
 
         long monthlyOrders =
                 orderRepository.countByShopAndStatusAndCreatedAtBetween(
                         shop,
                         OrderStatus.COMPLETED,
                         monthStart,
-                        LocalDateTime.now()
+                        LocalDateTime.now(istZone)
                 );
 
         long totalOrders =

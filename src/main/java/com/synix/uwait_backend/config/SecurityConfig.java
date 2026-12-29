@@ -1,5 +1,6 @@
 package com.synix.uwait_backend.config;
 
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.security.config.annotation.method.configuration.EnableMethodSecurity;
@@ -19,13 +20,18 @@ import org.springframework.web.cors.UrlBasedCorsConfigurationSource;
 import jakarta.servlet.http.HttpServletResponse;
 import org.slf4j.MDC;
 import java.time.LocalDateTime;
+import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
+import java.util.Arrays;
 import java.util.List;
 import java.util.UUID;
 
 @Configuration
 @EnableMethodSecurity
 public class SecurityConfig {
+
+    @Value("${cors.allowed-origins:http://localhost:5173,http://localhost:3000,https://*.qshopn.com,https://qshopn.com}")
+    private String corsAllowedOrigins;
 
     @Bean
     public SecurityFilterChain securityFilterChain(HttpSecurity http) throws Exception {
@@ -49,9 +55,15 @@ public class SecurityConfig {
 
                         // PUBLIC
                         .requestMatchers(
+                                "/",
+                                "/error",
+                                "/favicon.ico",
+                                "/actuator/health",
                                 "/auth/**",
                                 "/api/auth/**",
                                 "/api/public/**",
+                                "/api/webhooks/**",
+                                "/reviews/**",
                                 "/swagger-ui/**",
                                 "/v3/api-docs/**",
                                 "/swagger-ui.html"
@@ -62,18 +74,18 @@ public class SecurityConfig {
                         .requestMatchers("/auth/me").authenticated()
 
                         // ADMIN ONLY
-                        .requestMatchers("/admin/**", "/api/admin/**")
+                        .requestMatchers("/admin/**", "/api/admin/**", "/cleanup", "/test/**", "/invoice/**", "/mail/**")
                         .hasRole("ADMIN")
 
                         // SHOP / CLIENT ONLY
-                        .requestMatchers("/api/owner/**", "/owner/**")
+                        .requestMatchers("/api/owner/**", "/owner/**", "/shop/onboarding/**")
                         .hasRole("CLIENT")
 
                         // AUTHENTICATED
                         .requestMatchers("/api/**")
                         .authenticated()
 
-                        .anyRequest().permitAll()
+                        .anyRequest().authenticated()
                 )
                 .exceptionHandling(ex -> ex
                         .authenticationEntryPoint((request, response, authException) -> {
@@ -103,7 +115,7 @@ public class SecurityConfig {
             Object attr = request.getAttribute(LoggingFilter.CORRELATION_ATTR);
             correlationId = attr != null ? attr.toString() : UUID.randomUUID().toString();
         }
-        String timestamp = LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss"));
+        String timestamp = LocalDateTime.now(ZoneId.of("Asia/Kolkata")).format(DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss"));
 
         request.setAttribute("ERROR_MESSAGE", message);
         response.setHeader(LoggingFilter.CORRELATION_HEADER, correlationId);
@@ -139,10 +151,11 @@ public class SecurityConfig {
 
         CorsConfiguration configuration = new CorsConfiguration();
 
-        // ✅ USE PATTERNS FOR WILDCARDS (Allows mobile devices, local IPs, Vercel, Render, and custom domains)
-        configuration.setAllowedOriginPatterns(List.of(
-                "*"
-        ));
+        List<String> originPatterns = Arrays.stream(corsAllowedOrigins.split(","))
+                .map(String::trim)
+                .filter(s -> !s.isBlank())
+                .toList();
+        configuration.setAllowedOriginPatterns(originPatterns);
 
         configuration.setAllowCredentials(true);
 

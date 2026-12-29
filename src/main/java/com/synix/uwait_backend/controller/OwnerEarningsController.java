@@ -3,13 +3,21 @@ package com.synix.uwait_backend.controller;
 import com.synix.uwait_backend.dto.ownerearnings.*;
 import com.synix.uwait_backend.dto.ownerorder.OwnerOrderSummaryResponse;
 import com.synix.uwait_backend.dto.ownerstatus.*;
+import com.synix.uwait_backend.model.OrderStatus;
 import com.synix.uwait_backend.model.Shop;
+import com.synix.uwait_backend.repository.OrderRepository;
 import com.synix.uwait_backend.repository.ShopRepository;
 import com.synix.uwait_backend.service.OwnerService;
 import lombok.RequiredArgsConstructor;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Sort;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.*;
+import org.springframework.web.server.ResponseStatusException;
 
 import java.util.List;
 
@@ -20,6 +28,7 @@ public class OwnerEarningsController {
 
     private final OwnerService dashboardService;
     private final ShopRepository shopRepo;
+    private final OrderRepository orderRepo;
 
     // 1. KPI Cards
     @GetMapping("/earnings/kpis")
@@ -33,13 +42,17 @@ public class OwnerEarningsController {
     // 2. Revenue Trend
     @GetMapping("/earnings/revenue-trend")
     public ResponseEntity<List<RevenueTrendResponse>> getRevenueTrend(
-            @RequestParam(defaultValue = "month") String dateRange,
+            @RequestParam(required = false) String dateRange,
+            @RequestParam(required = false) String range,
             Authentication auth) {
         Shop shop = shopRepo.findByOwner_Email(auth.getName())
                 .orElseThrow(() -> new RuntimeException("Shop not found"));
 
+        String resolvedRange = (dateRange != null && !dateRange.isBlank())
+                ? dateRange
+                : ((range != null && !range.isBlank()) ? range : "month");
         String ownerEmail = auth.getName();
-        return ResponseEntity.ok(dashboardService.getRevenueTrend(ownerEmail,dateRange));
+        return ResponseEntity.ok(dashboardService.getRevenueTrend(ownerEmail, resolvedRange));
     }
 
     // 3. Order Status Pie
@@ -78,6 +91,29 @@ public class OwnerEarningsController {
                 .orElseThrow(() -> new RuntimeException("Shop not found"));
         String ownerEmail = auth.getName();
         return ResponseEntity.ok(dashboardService.getOrders(ownerEmail));
+    }
+
+    @GetMapping("/orders/paged")
+    public ResponseEntity<Page<OwnerOrderSummaryResponse>> getOrdersPaged(
+            @RequestParam(defaultValue = "0") int page,
+            @RequestParam(defaultValue = "10") int size,
+            @RequestParam(required = false) OrderStatus status,
+            @RequestParam(required = false) String search,
+            Authentication auth
+    ) {
+        if (auth == null || !auth.isAuthenticated()) {
+            throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Authentication required");
+        }
+
+        Shop shop = shopRepo.findByOwner_Email(auth.getName())
+                .orElseThrow(() -> new RuntimeException("Shop not found"));
+
+        int safePage = Math.max(0, page);
+        int safeSize = Math.min(Math.max(1, size), 100);
+        Pageable pageable = PageRequest.of(safePage, safeSize, Sort.by(Sort.Direction.DESC, "createdAt"));
+        String cleanSearch = (search != null && !search.isBlank()) ? search.trim() : null;
+
+        return ResponseEntity.ok(orderRepo.findOwnerOrdersPaged(shop.getId(), status, cleanSearch, pageable));
     }
 
     // 7. Export CSV

@@ -5,7 +5,11 @@ import com.synix.uwait_backend.model.Order;
 import com.synix.uwait_backend.model.OrderStatus;
 import com.synix.uwait_backend.model.PaymentMode;
 import com.synix.uwait_backend.model.Shop;
+import jakarta.persistence.LockModeType;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
@@ -33,6 +37,27 @@ public interface OrderRepository extends JpaRepository<Order, Long> {
 
     Optional<Order> findByIdAndShop(Long id, Shop shop);
 
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("SELECT o FROM Order o WHERE o.id = :id")
+    Optional<Order> findByIdForUpdate(@Param("id") Long id);
+
+    @Query("""
+            SELECT o.id FROM Order o
+            WHERE o.payLater = true
+              AND o.paymentMode = com.synix.uwait_backend.model.PaymentMode.UPI
+              AND o.status = com.synix.uwait_backend.model.OrderStatus.NEW
+              AND o.paymentReminderSentAt IS NULL
+              AND o.paymentReminderDueAt IS NOT NULL
+              AND o.paymentReminderDueAt <= :now
+              AND COALESCE(o.paymentReminderAttempts, 0) < :maxAttempts
+              AND o.customerEmail IS NOT NULL
+              AND TRIM(o.customerEmail) <> ''
+            ORDER BY o.paymentReminderDueAt ASC
+            """)
+    List<Long> findDuePayLaterReminderOrderIds(@Param("now") LocalDateTime now,
+                                               @Param("maxAttempts") int maxAttempts,
+                                               Pageable pageable);
+
     Optional<Order> findByOrderNumber(String orderNumber);
 
     Optional<Order> findTopByOrderNumberStartingWithOrderByIdDesc(String prefix);
@@ -57,6 +82,35 @@ WHERE o.shop.id = :shopId
 ORDER BY o.createdAt DESC
 """)
     List<OwnerOrderSummaryResponse> findOwnerOrders(@Param("shopId") UUID shopId);
+
+    @Query("""
+SELECT new com.synix.uwait_backend.dto.ownerorder.OwnerOrderSummaryResponse(
+    o.id,
+    o.orderNumber,
+    o.customerName,
+    o.customerPhone,
+    o.paymentMode,
+    o.status,
+    o.totalAmount,
+    o.createdAt
+)
+FROM Order o
+WHERE o.shop.id = :shopId
+  AND (:status IS NULL OR o.status = :status)
+  AND (
+    :search IS NULL
+    OR LOWER(o.customerName) LIKE LOWER(CONCAT('%', :search, '%'))
+    OR LOWER(COALESCE(o.orderNumber, '')) LIKE LOWER(CONCAT('%', :search, '%'))
+    OR CAST(o.id AS string) LIKE CONCAT('%', :search, '%')
+  )
+ORDER BY o.createdAt DESC
+""")
+    Page<OwnerOrderSummaryResponse> findOwnerOrdersPaged(
+            @Param("shopId") UUID shopId,
+            @Param("status") OrderStatus status,
+            @Param("search") String search,
+            Pageable pageable
+    );
 
     @Query("SELECT SUM(o.totalAmount) FROM Order o WHERE o.status = 'COMPLETED'")
     BigDecimal sumCompletedOrdersAmount();

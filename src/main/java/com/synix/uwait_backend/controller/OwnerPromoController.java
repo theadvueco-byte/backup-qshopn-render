@@ -5,8 +5,8 @@ import com.synix.uwait_backend.dto.PromoCodeRequest;
 import com.synix.uwait_backend.dto.PromoCodeResponse;
 import com.synix.uwait_backend.model.PromoKind;
 import com.synix.uwait_backend.model.Shop;
-import com.synix.uwait_backend.repository.ShopRepository;
 import com.synix.uwait_backend.service.PromoCodeService;
+import com.synix.uwait_backend.service.ShopAuthorizationService;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.ResponseEntity;
@@ -21,11 +21,10 @@ import java.util.List;
 public class OwnerPromoController {
 
     private final PromoCodeService promoCodeService;
-    private final ShopRepository shopRepo;
+    private final ShopAuthorizationService shopAuthorizationService;
 
     private Shop resolveOwnerShop(Authentication auth) {
-        return shopRepo.findByOwner_Email(auth.getName())
-                .orElseThrow(() -> new RuntimeException("Shop not found"));
+        return shopAuthorizationService.requireOwnedShop(auth);
     }
 
     @GetMapping
@@ -73,6 +72,15 @@ public class OwnerPromoController {
         return ResponseEntity.ok(
                 promoCodeService.toggleOwnerPromo(resolveOwnerShop(auth), id, auth.getName())
         );
+    }
+
+    @DeleteMapping("/{id}")
+    public ResponseEntity<?> delete(
+            @PathVariable Long id,
+            Authentication auth
+    ) {
+        promoCodeService.deleteOwnerPromo(resolveOwnerShop(auth), id);
+        return ResponseEntity.ok(java.util.Map.of("message", "Code deleted permanently"));
     }
 
     @GetMapping("/history")

@@ -4,10 +4,15 @@ import com.synix.uwait_backend.model.SubscriptionRequest;
 import com.synix.uwait_backend.model.RequestStatus;
 import com.synix.uwait_backend.model.Shop;
 import com.synix.uwait_backend.model.subscription.SubscriptionPlan;
+import jakarta.persistence.LockModeType;
+import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
 
 
+import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Optional;
 
@@ -21,6 +26,33 @@ public interface SubscriptionRequestRepository extends JpaRepository<Subscriptio
 
     /* 🔹 Find by Razorpay order id (used in callback/webhook) */
     Optional<SubscriptionRequest> findByRazorpayOrderId(String razorpayOrderId);
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("SELECT sr FROM SubscriptionRequest sr WHERE sr.razorpayOrderId = :razorpayOrderId")
+    Optional<SubscriptionRequest> findByRazorpayOrderIdForUpdate(@Param("razorpayOrderId") String razorpayOrderId);
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("SELECT sr FROM SubscriptionRequest sr WHERE sr.id = :id")
+    Optional<SubscriptionRequest> findByIdForUpdate(@Param("id") Long id);
+
+    @Query("""
+        SELECT sr FROM SubscriptionRequest sr
+        WHERE sr.status = com.synix.uwait_backend.model.RequestStatus.PENDING
+          AND (sr.nextCheckAt IS NULL OR sr.nextCheckAt <= :now)
+        ORDER BY sr.requestedAt ASC
+    """)
+    List<SubscriptionRequest> findDuePendingRequests(@Param("now") LocalDateTime now, Pageable pageable);
+
+    boolean existsByShopAndStatusAndIdNotAndRequestedAtAfter(
+            Shop shop,
+            RequestStatus status,
+            Long id,
+            LocalDateTime requestedAt
+    );
+
+    boolean existsByRazorpayPaymentIdAndStatus(String razorpayPaymentId, RequestStatus status);
+
+    List<SubscriptionRequest> findByStatusAndRequestedAtBefore(RequestStatus status, LocalDateTime cutoff);
 
     List<SubscriptionRequest> findByShopOrderByRequestedAtDesc(Shop shop);
 
