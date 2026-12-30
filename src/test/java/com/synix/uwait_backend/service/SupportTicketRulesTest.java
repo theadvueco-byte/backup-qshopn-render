@@ -146,6 +146,37 @@ class SupportTicketRulesTest {
     }
 
     @Test
+    void theOrderNumberTheCustomerSeesFindsTheOrder() throws Exception {
+        order.setOrderNumber("2026-12-00003");
+        when(orderRepo.findByOrderNumber("2026-12-00003")).thenReturn(Optional.of(order));
+        SupportTicketRequest r = request(TicketType.REFUND, null);
+        r.setOrderNumber("2026-12-00003");
+        service.raiseTicket(r);
+        org.mockito.ArgumentCaptor<SupportTicket> saved = org.mockito.ArgumentCaptor.forClass(SupportTicket.class);
+        verify(ticketRepo).save(saved.capture());
+        assertEquals(42L, saved.getValue().getComplainOrder());
+    }
+
+    @Test
+    void anUnknownOrderNumberGetsTheSameAnswerAsAnUnknownId() {
+        when(orderRepo.findByOrderNumber("2026-12-09999")).thenReturn(Optional.empty());
+        SupportTicketRequest r = request(TicketType.COMPLAINT, null);
+        r.setOrderNumber("2026-12-09999");
+        assertEquals("Order not found or email does not match.",
+                assertThrows(RuntimeException.class, () -> service.raiseTicket(r)).getMessage());
+        verify(ticketRepo, never()).save(any());
+    }
+
+    @Test
+    void anOrderNumberInTheWrongShapeIsRefusedByTheForm() {
+        SupportTicketRequest r = request(TicketType.QUERY, null);
+        r.setOrderNumber("ORD-1");
+        assertFalse(VALIDATOR.validate(r).isEmpty());
+        r.setOrderNumber("2026-12-00003");
+        assertTrue(VALIDATOR.validate(r).isEmpty());
+    }
+
+    @Test
     void aRefundForAPaidOrderIsAccepted() throws Exception {
         service.raiseTicket(request(TicketType.REFUND, 42L));
         verify(ticketRepo).save(any(SupportTicket.class));

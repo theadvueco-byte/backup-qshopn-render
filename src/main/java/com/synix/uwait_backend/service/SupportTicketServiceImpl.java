@@ -39,13 +39,24 @@ public class SupportTicketServiceImpl implements SupportTicketService {
         Order order = null;
         Shop shop = null;
 
+        // The customer may give the order number they see (2026-12-00003) instead of the id
+        Long orderId = req.getOrderId();
+        if (orderId == null && req.getOrderNumber() != null && !req.getOrderNumber().isBlank()) {
+            Order byNumber = orderRepo.findByOrderNumber(req.getOrderNumber().trim()).orElse(null);
+            // same answer as for an unknown id, so nobody can find out which numbers exist
+            if (byNumber == null) {
+                throw new RuntimeException("Order not found or email does not match.");
+            }
+            orderId = byNumber.getId();
+        }
+
         // A refund request is about an order, so the order is needed
-        if (req.getType() == TicketType.REFUND && req.getOrderId() == null) {
+        if (req.getType() == TicketType.REFUND && orderId == null) {
             throw new RuntimeException("Order ID is required for a refund request");
         }
 
-        if (req.getOrderId() != null) {
-            order = orderRepo.findById(req.getOrderId()).orElse(null);
+        if (orderId != null) {
+            order = orderRepo.findById(orderId).orElse(null);
 
             // one answer for an unknown order and for somebody else's order: no order details are ever shown
             if (order == null || order.getCustomerEmail() == null
@@ -69,7 +80,7 @@ public class SupportTicketServiceImpl implements SupportTicketService {
                 .raisedBy(TicketRaisedBy.CUSTOMER)
                 .senderEmail(req.getEmail())
                 .senderName(req.getName())
-                .complainOrder(req.getOrderId())
+                .complainOrder(orderId)
                 .target(req.getTarget())
                 .order(order)
                 .shop(shop)
