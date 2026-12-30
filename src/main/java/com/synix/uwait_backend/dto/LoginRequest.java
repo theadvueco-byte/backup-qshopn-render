@@ -2,6 +2,7 @@ package com.synix.uwait_backend.dto;
 
 import jakarta.validation.constraints.Email;
 import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.Size;
 import lombok.Getter;
 import lombok.Setter;
 
@@ -13,7 +14,12 @@ public class LoginRequest {
     public String email;
 
     @NotBlank(message = "Password is required")
+    @Size(max = 128, message = "Password is too long")
     public String password;
+
+    public void setEmail(String email) {
+        this.email = email == null ? null : email.trim();
+    }
 
 }
 

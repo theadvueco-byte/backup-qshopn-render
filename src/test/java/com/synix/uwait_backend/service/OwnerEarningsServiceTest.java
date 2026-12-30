@@ -64,6 +64,8 @@ class OwnerEarningsServiceTest {
                 passwordEncoder,
                 stockHistoryRepo,
                 featureGuard,
+                org.mockito.Mockito.mock(RefreshTokenService.class),
+                org.mockito.Mockito.mock(LoginAttemptService.class),
                 emailNotificationService
         );
         shop = new Shop();

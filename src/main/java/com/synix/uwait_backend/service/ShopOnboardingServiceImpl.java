@@ -7,9 +7,12 @@ import com.synix.uwait_backend.repository.PaymentProofAuditRepository;
 import com.synix.uwait_backend.repository.ShopRepository;
 import com.synix.uwait_backend.repository.UserRepository;
 import com.synix.uwait_backend.service.emailsend.EmailService;
+import com.synix.uwait_backend.util.ImageUploadValidator;
 import com.synix.uwait_backend.util.PaymentImageValidator;
+import com.synix.uwait_backend.util.ShopInputRules;
 import jakarta.transaction.Transactional;
 import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.web.multipart.MultipartFile;
 
@@ -23,6 +26,17 @@ import java.util.Map;
 @Service
 @RequiredArgsConstructor
 public class ShopOnboardingServiceImpl implements ShopOnboardingService{
+
+    /** The pages say "Max 2MB" for the logo and 1MB for the banner. */
+    static final long LOGO_MAX_BYTES = 2L * 1024 * 1024;
+    static final long BANNER_MAX_BYTES = 1024 * 1024;
+    static final long SHOP_PHOTO_MAX_BYTES = 5L * 1024 * 1024;
+
+    /** The platform's own UPI id that owners pay one rupee to; set app.onboarding.upi-id on the server to change it. */
+    @Value("${app.onboarding.upi-id:dharanpostmail-1@oksbi}")
+    private String verifyUpiId;
+    @Value("${app.onboarding.upi-name:thulasidharanp}")
+    private String verifyUpiName;
 
     private final AdminNotificationService adminNotificationService;
     private final AdminRepository adminRepo;
@@ -52,17 +66,47 @@ public class ShopOnboardingServiceImpl implements ShopOnboardingService{
     }
 
     private Shop getOrCreate(String email) {
-        return shopRepository.findByOwner_Email(email)
+        User owner = userRepository.findByEmail(email)
+                .orElseThrow(() -> new RuntimeException("User not found"));
+        return shopRepository.findByOwner(owner)
                 .orElseGet(() -> {
+                    // the shop always belongs to the signed-in owner, so a skipped step never leaves a shop without an owner
                     Shop shop = new Shop();
-                    shop.setOwnerEmail(email);
+                    shop.setOwner(owner);
+                    shop.setOwnerEmail(owner.getEmail());
                     shop.setStatus(ShopStatus.DRAFT);
                     shop.setUpiVerified(false);
                     shop.setCreatedAt(LocalDateTime.now());
-                    // ⚡ generate public code here
                     shop.setPublicCode(generatePublicCode());
                     return shopRepository.save(shop);
                 });
+    }
+
+    private static boolean blank(String s) {
+        return s == null || s.isBlank();
+    }
+
+    /** The owner may only continue once the earlier steps are saved. */
+    private void requireEarlierSteps(Shop shop, boolean needLocation) {
+        boolean done = !blank(shop.getShopName()) && !blank(shop.getCategory()) && !blank(shop.getWhatsappNumber())
+                && !blank(shop.getFullAddress()) && !blank(shop.getCity()) && !blank(shop.getPincode())
+                && !blank(shop.getLogoPath());
+        if (done && needLocation) {
+            done = !blank(shop.getGpsLocation()) && !blank(shop.getShopPhotoPath());
+        }
+        if (!done) {
+            throw new IllegalArgumentException("Please complete the earlier steps first");
+        }
+    }
+
+    /** A verified shop must not be pushed back to review, and a suspended shop cannot submit anything. */
+    private void requireNotLive(Shop shop) {
+        if (shop.getStatus() == ShopStatus.APPROVE) {
+            throw new IllegalArgumentException("Your shop is already verified");
+        }
+        if (shop.getStatus() == ShopStatus.SUSPENSE) {
+            throw new IllegalArgumentException("Your shop is suspended. Please contact support");
+        }
     }
 
     // Save basic business info
@@ -72,11 +116,16 @@ public class ShopOnboardingServiceImpl implements ShopOnboardingService{
         User owner = userRepository.findByEmail(email)
                 .orElseThrow(() -> new RuntimeException("User not found"));
 
+        // the same rules as the pages: a clear message instead of saving anything typed
+        String cleanName = ShopInputRules.shopName(name);
+        String cleanCategory = ShopInputRules.category(category);
+        String cleanWhatsapp = ShopInputRules.whatsapp(whatsapp);
+
         Shop shop = getOrCreate(owner); // ✅ pass USER, not email
 
-        shop.setShopName(name);
-        shop.setCategory(category);
-        shop.setWhatsappNumber(whatsapp);
+        shop.setShopName(cleanName);
+        shop.setCategory(cleanCategory);
+        shop.setWhatsappNumber(cleanWhatsapp);
 
         if (shop.getPublicCode() == null) {
             shop.setPublicCode(generatePublicCode());
@@ -98,12 +147,21 @@ public class ShopOnboardingServiceImpl implements ShopOnboardingService{
 
     @Override
     public void saveAddress(String email, Shop s) {
+        // check everything first, so a wrong value changes nothing
+        String address = ShopInputRules.fullAddress(s.getFullAddress());
+        String area = ShopInputRules.area(s.getArea());
+        String city = ShopInputRules.city(s.getCity());
+        String pincode = ShopInputRules.pincode(s.getPincode());
+        String upiId = ShopInputRules.upiId(s.getUpiId());
         Shop shop = getOrCreate(email);
-        shop.setFullAddress(s.getFullAddress());
-        shop.setArea(s.getArea());
-        shop.setCity(s.getCity());
-        shop.setPincode(s.getPincode());
-        shop.setUpiId(s.getUpiId());
+        if (blank(shop.getShopName())) {
+            throw new IllegalArgumentException("Please enter your shop details first");
+        }
+        shop.setFullAddress(address);
+        shop.setArea(area);
+        shop.setCity(city);
+        shop.setPincode(pincode);
+        shop.setUpiId(upiId);
         shopRepository.save(shop);
     }
 
@@ -116,6 +174,16 @@ public class ShopOnboardingServiceImpl implements ShopOnboardingService{
     @Override
     @Transactional
     public Map<String, String> saveBranding(String email, MultipartFile logo, MultipartFile banner, String bio, String insta, Boolean removeBanner) {
+        // check everything first, so a wrong value changes nothing (the old logo, banner and text stay)
+        String cleanBio = ShopInputRules.bio(bio);
+        String cleanInsta = ShopInputRules.instagram(insta);
+        if (logo != null && !logo.isEmpty()) {
+            ImageUploadValidator.validate(logo, LOGO_MAX_BYTES, false, "Logo");
+        }
+        if (!Boolean.TRUE.equals(removeBanner) && banner != null && !banner.isEmpty()) {
+            ImageUploadValidator.validate(banner, BANNER_MAX_BYTES, false, "Banner image");
+        }
+
         Shop shop = getOrCreate(email);
 
         // 1. Ensure publicCode exists (QR MUST depend on this)
@@ -124,9 +192,6 @@ public class ShopOnboardingServiceImpl implements ShopOnboardingService{
         }
 
         if (logo != null && !logo.isEmpty()) {
-            if (logo.getSize() > 1024 * 1024) {
-                throw new IllegalArgumentException("Logo exceeds 1MB limit. Please upload a file under 1MB.");
-            }
             // delete old logo
             if (shop.getLogoPath() != null) {
                 fileStorageService.delete(shop.getLogoPath());
@@ -142,9 +207,6 @@ public class ShopOnboardingServiceImpl implements ShopOnboardingService{
                 shop.setHeaderBannerUrl(null);
             }
         } else if (banner != null && !banner.isEmpty()) {
-            if (banner.getSize() > 1024 * 1024) {
-                throw new IllegalArgumentException("Banner image exceeds 1MB limit. Please upload a file under 1MB.");
-            }
             // delete old banner
             if (shop.getHeaderBannerUrl() != null) {
                 fileStorageService.delete(shop.getHeaderBannerUrl());
@@ -154,8 +216,8 @@ public class ShopOnboardingServiceImpl implements ShopOnboardingService{
             shop.setHeaderBannerUrl(bannerPath);
         }
 
-        shop.setShortBio(bio);
-        shop.setInstagramId(insta);
+        shop.setShortBio(cleanBio);
+        shop.setInstagramId(cleanInsta);
         shopRepository.save(shop);
 
         Map<String, String> result = new HashMap<>();
@@ -167,9 +229,19 @@ public class ShopOnboardingServiceImpl implements ShopOnboardingService{
     @Override
     @Transactional
     public void submitLocation(String email, MultipartFile photo, String gpsLocation) {
+        String gps = ShopInputRules.gps(gpsLocation);
         Shop shop = getOrCreate(email);
+        requireNotLive(shop);
+        requireEarlierSteps(shop, false);
 
-        if (photo != null && !photo.isEmpty()) {
+        boolean hasNewPhoto = photo != null && !photo.isEmpty();
+        if (hasNewPhoto) {
+            ImageUploadValidator.validate(photo, SHOP_PHOTO_MAX_BYTES, false, "Shop photo");
+        } else if (blank(shop.getShopPhotoPath())) {
+            throw new IllegalArgumentException("Shop photo is required");
+        }
+
+        if (hasNewPhoto) {
             if (shop.getShopPhotoPath() != null) {
                 fileStorageService.delete(shop.getShopPhotoPath());
             }
@@ -179,8 +251,10 @@ public class ShopOnboardingServiceImpl implements ShopOnboardingService{
             );
         }
 
-        shop.setGpsLocation(gpsLocation); // ⭐ SAVE STRING "lat,lng"
-        shop.setStatus(ShopStatus.SUBMITTED_FOR_REVIEW);
+        shop.setGpsLocation(gps); // ⭐ SAVE STRING "lat,lng"
+        if (shop.getStatus() == ShopStatus.DRAFT) {
+            shop.setStatus(ShopStatus.SUBMITTED_FOR_REVIEW);
+        }
         shopRepository.save(shop);
     }
 
@@ -188,8 +262,8 @@ public class ShopOnboardingServiceImpl implements ShopOnboardingService{
     @Override
     public String getUpiLink(String email) {
         Shop shop = getOrCreate(email);
-        return "upi://pay?pa=dharanpostmail-1@oksbi" +
-                "&pn=thulasidharanp" +
+        return "upi://pay?pa=" + verifyUpiId +
+                "&pn=" + verifyUpiName +
                 "&am=1" +
                 "&cu=INR" +
                 "&tn=VERIFY_SHOP_" + shop.getId();
@@ -203,6 +277,8 @@ public class ShopOnboardingServiceImpl implements ShopOnboardingService{
                 .orElseThrow(() -> new RuntimeException("User not found"));
 
         Shop shop = getOrCreate(email);
+        requireNotLive(shop);
+        requireEarlierSteps(shop, true);
 
         if (screenshot == null || screenshot.isEmpty()) {
             throw new IllegalArgumentException("UPI verification screenshot is required");

@@ -106,6 +106,13 @@ public class RefreshTokenService {
         });
     }
 
+    /** Signs the user out everywhere (used after a password reset). */
+    @Transactional
+    public void revokeAllForUser(String email) {
+        if (email == null || email.isBlank()) return;
+        refreshTokenRepository.revokeAllActiveByUserEmail(email);
+    }
+
     private String generateOpaqueToken() {
         byte[] bytes = new byte[32];
         SECURE_RANDOM.nextBytes(bytes);

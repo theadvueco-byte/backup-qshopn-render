@@ -44,6 +44,27 @@ public class StockManagementService {
         }
     }
 
+    /** Puts back only some of the items of an order (a part return). */
+    @Transactional
+    public void restoreItemStock(Shop shop, java.util.Map<OrderItem, Integer> lines) {
+        if (lines == null) {
+            return;
+        }
+        for (java.util.Map.Entry<OrderItem, Integer> line : lines.entrySet()) {
+            OrderItem item = line.getKey();
+            if (item.getProduct() == null || item.getProduct().getId() == null || line.getValue() == null || line.getValue() < 1) {
+                continue;
+            }
+            Product product = productRepo.findById(item.getProduct().getId())
+                    .orElseThrow(() -> new RuntimeException("Product not found during stock restore"));
+            product.setStock(product.getStock() + line.getValue());
+            productRepo.save(product);
+        }
+        if (shop != null) {
+            recordDailyStockSnapshot(shop);
+        }
+    }
+
     @Transactional
     public void recordDailyStockSnapshot(Shop shop) {
         if (shop == null || shop.getId() == null) {

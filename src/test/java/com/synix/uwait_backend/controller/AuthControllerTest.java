@@ -5,6 +5,7 @@ import com.synix.uwait_backend.dto.LoginRequest;
 import com.synix.uwait_backend.dto.LoginResponse;
 import com.synix.uwait_backend.service.AdminAuthService;
 import com.synix.uwait_backend.service.AuthService;
+import com.synix.uwait_backend.service.CaptchaService;
 import com.synix.uwait_backend.service.RefreshTokenService;
 import jakarta.servlet.http.Cookie;
 import org.junit.jupiter.api.BeforeEach;
@@ -30,12 +31,13 @@ class AuthControllerTest {
     @Mock private AdminAuthService adminAuthService;
     @Mock private JwtUtil jwtUtil;
     @Mock private RefreshTokenService refreshTokenService;
+    private final CaptchaService captchaService = new CaptchaService();
 
     private AuthController controller;
 
     @BeforeEach
     void setUp() {
-        controller = new AuthController(authService, adminAuthService, jwtUtil, refreshTokenService);
+        controller = new AuthController(authService, adminAuthService, jwtUtil, refreshTokenService, captchaService);
     }
 
     @Test
@@ -105,5 +107,33 @@ class AuthControllerTest {
         assertEquals(2, cookies.size());
         assertTrue(cookies.get(0).contains("Max-Age=0"));
         assertTrue(cookies.get(1).contains("Max-Age=0"));
+    }
+
+    @Test
+    void captchaEndpointGivesAPictureAndAnId() {
+        MockHttpServletRequest httpReq = new MockHttpServletRequest();
+        httpReq.setRemoteAddr("10.0.0.1");
+        ResponseEntity<?> res = controller.captcha(httpReq);
+        assertEquals(200, res.getStatusCode().value());
+        assertEquals("no-store", res.getHeaders().getCacheControl());
+        Map<?, ?> body = (Map<?, ?>) res.getBody();
+        assertNotNull(body.get("captchaId"));
+        assertTrue(String.valueOf(body.get("image")).startsWith("data:image/png;base64,"));
+    }
+
+    @Test
+    void tooManyRegisterRequestsFromOneAddressAreStopped() throws Exception {
+        com.synix.uwait_backend.util.RateLimiter.reset();
+        MockHttpServletRequest httpReq = new MockHttpServletRequest();
+        httpReq.addHeader("X-Forwarded-For", "9.9.9.9, 10.0.0.1");
+        com.synix.uwait_backend.dto.RegisterRequest req = new com.synix.uwait_backend.dto.RegisterRequest();
+        for (int i = 0; i < 20; i++) {
+            controller.register(req, httpReq);
+        }
+        assertThrows(com.synix.uwait_backend.exception.TooManyRequestsException.class, () -> controller.register(req, httpReq));
+        // another visitor is not affected
+        MockHttpServletRequest other = new MockHttpServletRequest();
+        other.setRemoteAddr("5.5.5.5");
+        assertEquals(200, controller.register(req, other).getStatusCode().value());
     }
 }

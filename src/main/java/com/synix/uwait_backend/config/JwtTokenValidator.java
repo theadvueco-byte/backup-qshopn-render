@@ -25,6 +25,7 @@ public class JwtTokenValidator extends OncePerRequestFilter {
         String path = request.getRequestURI();
 
         return path.startsWith("/auth/login")
+                || path.startsWith("/auth/captcha")
                 || path.startsWith("/auth/admin/login")
                 || path.startsWith("/auth/register")
                 || path.startsWith("/auth/resend-otp")
@@ -33,6 +34,7 @@ public class JwtTokenValidator extends OncePerRequestFilter {
                 || path.startsWith("/auth/logout")
                 || path.startsWith("/auth/forgot-password")
                 || path.startsWith("/auth/reset-password")
+                || path.startsWith("/api/auth/password-reset")
                 || path.startsWith("/api/public")
                 || path.startsWith("/api/webhooks")
                 || path.startsWith("/shops")
@@ -71,6 +73,11 @@ public class JwtTokenValidator extends OncePerRequestFilter {
             }
 
             if (jwt != null && !jwt.isBlank() && !"null".equals(jwt)) {
+
+                // a token that was signed out is refused even though it has not expired yet
+                if (TokenDenylist.isRevoked(jwt)) {
+                    throw new IllegalStateException("Token signed out");
+                }
 
                 SecretKey key =
                         Keys.hmacShaKeyFor(JwtConstant.SECRET_KEY.getBytes());

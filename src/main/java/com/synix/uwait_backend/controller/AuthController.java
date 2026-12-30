@@ -7,7 +7,10 @@ import com.synix.uwait_backend.dto.RegisterRequest;
 import com.synix.uwait_backend.dto.UserMeResponse;
 import com.synix.uwait_backend.model.Admin;
 import com.synix.uwait_backend.service.AdminAuthService;
+import com.synix.uwait_backend.exception.TooManyRequestsException;
 import com.synix.uwait_backend.service.AuthService;
+import com.synix.uwait_backend.service.CaptchaService;
+import com.synix.uwait_backend.util.RateLimiter;
 import com.synix.uwait_backend.service.RefreshTokenService;
 import jakarta.servlet.http.Cookie;
 import jakarta.servlet.http.HttpServletRequest;
@@ -31,9 +34,36 @@ public class AuthController {
     private final AdminAuthService adminAuthService;
     private final JwtUtil jwtUtil;
     private final RefreshTokenService refreshTokenService;
+    private final CaptchaService captchaService;
+
+    /** The visitor's address (behind a proxy the first X-Forwarded-For entry). */
+    static String clientIp(HttpServletRequest request) {
+        String forwarded = request.getHeader("X-Forwarded-For");
+        if (forwarded != null && !forwarded.isBlank()) {
+            return forwarded.split(",")[0].trim();
+        }
+        return request.getRemoteAddr();
+    }
+
+    /** At most 20 calls a minute from one address (sign-up, code picture, OTP, resend). */
+    static void limit(HttpServletRequest request, String name) {
+        if (!RateLimiter.tryAcquire(name + ":" + clientIp(request), 20, 60_000L)) {
+            throw new TooManyRequestsException("Too many requests. Please wait a minute and try again");
+        }
+    }
+
+    /** A new picture with a code to type; the answer stays on the server. */
+    @GetMapping("/captcha")
+    public ResponseEntity<?> captcha(HttpServletRequest request) {
+        limit(request, "captcha");
+        return ResponseEntity.ok()
+                .header(HttpHeaders.CACHE_CONTROL, "no-store")
+                .body(captchaService.create());
+    }
 
     @PostMapping("/register")
-    public ResponseEntity<?> register(@Valid @RequestBody RegisterRequest req) throws IOException {
+    public ResponseEntity<?> register(@Valid @RequestBody RegisterRequest req, HttpServletRequest request) throws IOException {
+        limit(request, "register");
         authService.register(req);
         return ResponseEntity.ok(Map.of("message","Registered. Verify email."));
     }
@@ -44,6 +74,7 @@ public class AuthController {
             HttpServletRequest httpRequest,
             HttpServletResponse httpResponse) {
 
+        limit(httpRequest, "login");
         LoginResponse response = authService.login(request);
         String refreshToken = refreshTokenService.issueRefreshToken(
                 request.getEmail().trim().toLowerCase(),
@@ -79,6 +110,7 @@ public class AuthController {
             @RequestBody Map<String, String> body,
             HttpServletRequest httpRequest,
             HttpServletResponse httpResponse) {
+        limit(httpRequest, "admin-login");
         String email = body.get("email");
         String password = body.get("password");
 
@@ -119,6 +151,8 @@ public class AuthController {
             HttpServletResponse httpResponse) {
         String rawRefreshToken = extractCookie(httpRequest, "refreshToken");
         refreshTokenService.revokeByRawToken(rawRefreshToken);
+        // the login token itself stops working at once (it would otherwise live until it expires)
+        denyAccessToken(httpRequest);
         clearAuthCookies(httpRequest, httpResponse);
         return ResponseEntity.ok(Map.of("message", "Logged out successfully"));
     }
@@ -150,6 +184,31 @@ public class AuthController {
 
         response.addHeader(HttpHeaders.SET_COOKIE, accessCookie.toString());
         response.addHeader(HttpHeaders.SET_COOKIE, refreshCookie.toString());
+    }
+
+    /** Puts the token of this request (cookie or Authorization header) on the signed-out list. */
+    private void denyAccessToken(HttpServletRequest request) {
+        String jwt = extractCookie(request, "token");
+        String header = request.getHeader(HttpHeaders.AUTHORIZATION);
+        if ((jwt == null || jwt.isBlank()) && header != null && header.startsWith("Bearer ")) {
+            jwt = header.substring(7).trim();
+        }
+        if (jwt == null || jwt.isBlank()) {
+            return;
+        }
+        long expiresAt = System.currentTimeMillis() + 15 * 60 * 1000L;
+        try {
+            java.util.Date exp = io.jsonwebtoken.Jwts.parserBuilder()
+                    .setSigningKey(io.jsonwebtoken.security.Keys.hmacShaKeyFor(com.synix.uwait_backend.config.JwtConstant.SECRET_KEY.getBytes()))
+                    .build().parseClaimsJws(jwt).getBody().getExpiration();
+            if (exp != null) {
+                expiresAt = exp.getTime();
+            }
+        } catch (Exception ignored) {
+            // an invalid or expired token cannot be used anyway
+            return;
+        }
+        com.synix.uwait_backend.config.TokenDenylist.revoke(jwt, expiresAt);
     }
 
     private void clearAuthCookies(HttpServletRequest request, HttpServletResponse response) {

@@ -162,7 +162,7 @@ class MultiTenantIsolationSecurityTest {
 
     @Test
     void publicOrderControllerRejectsOrderBelongingToDifferentShopCode() {
-        PublicOrderController controller = new PublicOrderController(orderService, shopRepo, categoryRepo, orderRepo);
+        PublicOrderController controller = new PublicOrderController(orderService, shopRepo, categoryRepo, orderRepo, new com.synix.uwait_backend.service.OrderTrackAccess());
         Order orderB = new Order();
         orderB.setId(500L);
         orderB.setShop(shopB);

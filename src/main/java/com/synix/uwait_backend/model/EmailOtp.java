@@ -61,6 +61,23 @@ public class EmailOtp {
 
     private boolean verified;
 
+    /** Wrong guesses made against this code (null on older rows means 0). */
+    private Integer attempts = 0;
+
+    /** After too many wrong guesses the account cannot try (or ask for a new code) until this time. */
+    private LocalDateTime lockedUntil;
+
+    /** "RESET" for a password-reset code; empty (older rows) or "REGISTER" for a sign-up code. */
+    private String purpose;
+
+    public boolean isResetCode() {
+        return "RESET".equals(purpose);
+    }
+
+    public int attemptCount() {
+        return attempts == null ? 0 : attempts;
+    }
+
     @ManyToOne
     private User user;
 }

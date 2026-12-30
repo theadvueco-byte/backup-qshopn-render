@@ -67,7 +67,7 @@ class PayLaterWorkflowTest {
                 orderRequestRepo, subscriptionGuard, notificationService, stockHistoryRepo,
                 promoCodeService, paymentImageValidator, paymentProofAuditRepo, timelineRepo,
                 stockManagementService, new MoneyCalculationService(), shopAuthorizationService,
-                emailNotificationService, appZoneId
+                emailNotificationService, appZoneId, new OrderTrackAccess()
         );
         reminderScheduler = new PayLaterReminderScheduler(orderRepo, emailNotificationService, appZoneId);
 

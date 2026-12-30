@@ -3,6 +3,7 @@ package com.synix.uwait_backend.service;
 import com.synix.uwait_backend.dto.CreateOrderItemRequest;
 import com.synix.uwait_backend.dto.CreateOrderRequest;
 import com.synix.uwait_backend.dto.ProductResponse;
+import com.synix.uwait_backend.dto.ReturnItemSelection;
 import com.synix.uwait_backend.dto.ownerorder.OrderItemResponse;
 import com.synix.uwait_backend.dto.ownerorder.OrderTimelineEventResponse;
 import com.synix.uwait_backend.dto.ownerorder.OwnerOrderDetailsResponse;
@@ -28,8 +29,10 @@ import java.time.LocalDateTime;
 import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.stream.Collectors;
 import java.util.concurrent.ConcurrentHashMap;
 
 @Service
@@ -195,7 +198,9 @@ public class OrderServiceImpl implements OrderService{
     @Value("${order.return.window-days:7}")
     private int returnWindowDays;
 
-    private record TrackOtpEntry(String otp, LocalDateTime expiresAt) {}
+    private record TrackOtpEntry(String otp, LocalDateTime expiresAt, int wrongAttempts, LocalDateTime lockedUntil) {}
+
+    private final OrderTrackAccess orderTrackAccess;
     private final Map<String, TrackOtpEntry> trackOtpStore = new ConcurrentHashMap<>();
     private final SecureRandom otpRandom = new SecureRandom();
 
@@ -203,24 +208,42 @@ public class OrderServiceImpl implements OrderService{
         return orderId + ":" + email.trim().toLowerCase();
     }
 
+    /** The same words for a wrong order number, a wrong email and an order of another shop. */
+    static final String TRACK_NOT_FOUND = "Order not found or email does not match.";
+    static final int TRACK_MAX_WRONG = 5;
+    static final long TRACK_LOCK_MINUTES = 10;
+    static final long TRACK_RESEND_SECONDS = 30;
+
     @Override
-    public void sendOrderTrackOtp(Long orderId, String email) {
+    public void sendOrderTrackOtp(Long orderId, String email, String shopCode) {
         if (orderId == null || email == null || email.isBlank()) {
             throw new RuntimeException("Order ID and email are required");
         }
 
-        Order order = orderRepo.findById(orderId)
-                .orElseThrow(() -> new RuntimeException("Order not found"));
+        Order order = orderRepo.findById(orderId).orElse(null);
 
-        if (order.getCustomerEmail() == null || !order.getCustomerEmail().equalsIgnoreCase(email.trim())) {
-            throw new RuntimeException("Email does not match order");
+        if (order == null
+                || order.getCustomerEmail() == null
+                || !order.getCustomerEmail().equalsIgnoreCase(email.trim())
+                || order.getShop() == null
+                || shopCode == null
+                || !shopCode.equalsIgnoreCase(order.getShop().getPublicCode())) {
+            throw new RuntimeException(TRACK_NOT_FOUND);
         }
 
-        String otp = String.valueOf(100000 + otpRandom.nextInt(900000));
-        trackOtpStore.put(
-                buildTrackOtpKey(orderId, email),
-                new TrackOtpEntry(otp, LocalDateTime.now(zone()).plusMinutes(5))
-        );
+        String key = buildTrackOtpKey(orderId, email);
+        TrackOtpEntry previous = trackOtpStore.get(key);
+        LocalDateTime now = LocalDateTime.now(zone());
+        if (previous != null && previous.lockedUntil() != null && previous.lockedUntil().isAfter(now)) {
+            throw new RuntimeException("Too many wrong attempts. Please try again after " + TRACK_LOCK_MINUTES + " minutes");
+        }
+        if (previous != null && previous.lockedUntil() == null
+                && previous.expiresAt().minusMinutes(5).plusSeconds(TRACK_RESEND_SECONDS).isAfter(now)) {
+            throw new RuntimeException("Please wait a few seconds before asking for a new OTP");
+        }
+
+        String otp = String.format("%06d", otpRandom.nextInt(1_000_000));
+        trackOtpStore.put(key, new TrackOtpEntry(otp, now.plusMinutes(5), 0, null));
 
         String shopName = order.getShop() != null ? order.getShop().getShopName() : "Qshopn";
         String displayOrderNo = order.getFormattedOrderNumber();
@@ -260,21 +283,36 @@ public class OrderServiceImpl implements OrderService{
 
         String key = buildTrackOtpKey(orderId, email);
         TrackOtpEntry entry = trackOtpStore.get(key);
+        LocalDateTime now = LocalDateTime.now(zone());
         if (entry == null) {
             throw new RuntimeException("OTP not requested or expired. Please request a new OTP.");
         }
 
-        if (LocalDateTime.now(zone()).isAfter(entry.expiresAt())) {
+        if (entry.lockedUntil() != null && entry.lockedUntil().isAfter(now)) {
+            throw new RuntimeException("Too many wrong attempts. Please try again after " + TRACK_LOCK_MINUTES + " minutes");
+        }
+
+        if (now.isAfter(entry.expiresAt())) {
             trackOtpStore.remove(key);
             throw new RuntimeException("OTP expired. Please request a new OTP.");
         }
 
         if (!entry.otp().equals(otp.trim())) {
-            throw new RuntimeException("Invalid OTP");
+            int wrong = entry.wrongAttempts() + 1;
+            if (wrong >= TRACK_MAX_WRONG) {
+                trackOtpStore.put(key, new TrackOtpEntry(entry.otp(), entry.expiresAt(), wrong, now.plusMinutes(TRACK_LOCK_MINUTES)));
+                throw new RuntimeException("Too many wrong attempts. Please try again after " + TRACK_LOCK_MINUTES + " minutes");
+            }
+            trackOtpStore.put(key, new TrackOtpEntry(entry.otp(), entry.expiresAt(), wrong, null));
+            int left = TRACK_MAX_WRONG - wrong;
+            throw new RuntimeException("Invalid OTP. " + left + (left == 1 ? " attempt" : " attempts") + " left");
         }
 
+        // the code works once; the page then gets a token to look at (and change) this order for a while
         trackOtpStore.remove(key);
-        return getPublicOrderStatus(orderId, email.trim());
+        Map<String, Object> result = new HashMap<>(getPublicOrderStatus(orderId, email.trim()));
+        result.put("trackToken", orderTrackAccess.grant(orderId, email));
+        return result;
     }
 
     /* ================= PUBLIC PRODUCTS ================= */
@@ -310,11 +348,11 @@ public class OrderServiceImpl implements OrderService{
     @Override
     public Map<String, Object> getPublicOrderStatus(Long orderId, String email) {
 
-        Order order = orderRepo.findById(orderId)
-                .orElseThrow(() -> new RuntimeException("Order not found"));
+        Order order = orderRepo.findById(orderId).orElse(null);
 
-        if (!order.getCustomerEmail().equalsIgnoreCase(email)) {
-            throw new RuntimeException("Email does not match order");
+        if (order == null || order.getCustomerEmail() == null || email == null
+                || !order.getCustomerEmail().equalsIgnoreCase(email.trim())) {
+            throw new RuntimeException(TRACK_NOT_FOUND);
         }
 
         Map<String, Object> result = new HashMap<>();
@@ -345,6 +383,16 @@ public class OrderServiceImpl implements OrderService{
                     result.put("returnRequestStatus", req.getStatus().name());
                     result.put("returnOwnerResponse", req.getOwnerResponse());
                 });
+
+        result.put("items", itemViews(order));
+        orderRequestRepo.findTopByOrderIdAndTypeOrderByCreatedAtDesc(order.getId(), RequestType.CANCEL_REQUEST)
+                .ifPresent(req -> {
+                    result.put("cancelRequestStatus", req.getStatus().name());
+                    result.put("cancelRequestReason", req.getMessage());
+                    result.put("cancelOwnerResponse", req.getOwnerResponse());
+                });
+        orderRequestRepo.findTopByOrderIdAndTypeOrderByCreatedAtDesc(order.getId(), RequestType.RETURN)
+                .ifPresent(req -> result.put("returnItems", returnSelectionView(order, req)));
 
         result.put("timeline", buildOrderTimeline(order));
 
@@ -808,13 +856,13 @@ public class OrderServiceImpl implements OrderService{
             throw new RuntimeException("Unauthorized access");
         }
 
-        List<OrderItemResponse> items = order.getItems().stream().map(i -> new OrderItemResponse(
+        List<OrderItemResponse> items = order.getItems().stream().map(i -> { OrderItemResponse r = new OrderItemResponse(
                 i.getProduct().getId(),
                 i.getProduct().getName(),
                 i.getUnitPrice(),
                 i.getQuantity(),
                 i.getTotalPrice()
-        )).toList();
+        ); r.setItemId(i.getId()); return r; }).toList();
 
         OwnerOrderDetailsResponse response = new OwnerOrderDetailsResponse(
                 order.getId(),
@@ -851,6 +899,15 @@ public class OrderServiceImpl implements OrderService{
                     response.setReturnRequestStatus(req.getStatus().name());
                     response.setReturnOwnerResponse(req.getOwnerResponse());
                 });
+        orderRequestRepo.findTopByOrderIdAndTypeOrderByCreatedAtDesc(orderId, RequestType.CANCEL_REQUEST)
+                .ifPresent(req -> {
+                    response.setCancelRequestStatus(req.getStatus().name());
+                    response.setCancelRequestMessage(req.getMessage());
+                    response.setCancelOwnerResponse(req.getOwnerResponse());
+                });
+        orderRequestRepo.findTopByOrderIdAndTypeOrderByCreatedAtDesc(orderId, RequestType.RETURN)
+                .ifPresent(req -> response.setReturnItems(returnSelectionView(order, req)));
+
         response.setTimeline(buildOrderTimeline(order));
         return response;
 
@@ -1090,6 +1147,16 @@ public class OrderServiceImpl implements OrderService{
             throw new RuntimeException("Order already cancelled");
         }
 
+        // Returned or refunded orders already got their stock back; cancelling again would add it twice
+        if (order.getStatus() == OrderStatus.RETURNED || order.getStatus() == OrderStatus.REFUNDED) {
+            throw new RuntimeException("This order is already " + order.getStatus().name().toLowerCase() + " and cannot be cancelled");
+        }
+
+        reason = (reason == null || reason.isBlank()) ? "No reason given" : reason.trim();
+        if (reason.length() > 300) {
+            throw new IllegalArgumentException("Reason must be 300 characters or less");
+        }
+
         // Restore stock
         stockManagementService.restoreOrderStock(order);
 
@@ -1139,13 +1206,14 @@ public class OrderServiceImpl implements OrderService{
         //smtp email service
         emailNotificationService.sendMail(
                 order.getShop().getOwnerEmail(),
-                "Order Cancelled by Customer - #" + order.getId(),
-                "The customer has cancelled the order. Reason: " + reason
+                "Order Cancelled - #" + order.getId(),
+                "You cancelled this order. Reason: " + reason
         );
 
     }
 
 
+    /* ================= CUSTOMER CANCELS AT ONCE (UPI payment page: nothing was paid yet) ================= */
     @Transactional
     @Override
     public void cancelOrderByCustomer(
@@ -1246,6 +1314,244 @@ public class OrderServiceImpl implements OrderService{
                 "Order Cancelled Successfully - #" + order.getId(),
                 "Your order has been cancelled successfully."
         );
+    }
+
+    /* ================= CUSTOMER CANCELLATION REQUEST (the owner decides) ================= */
+    @Transactional
+    @Override
+    public void requestCancellationByCustomer(Long orderId, String email, String reason) {
+        if (reason == null || reason.isBlank()) {
+            throw new IllegalArgumentException("Please enter a reason for cancelling");
+        }
+        reason = reason.trim();
+        if (reason.length() > 300) {
+            throw new IllegalArgumentException("Reason must be 300 characters or less");
+        }
+
+        Order order = orderRepo.findByIdForUpdate(orderId)
+                .orElseThrow(() -> new RuntimeException("Order not found"));
+
+        if (order.getCustomerEmail() == null || !order.getCustomerEmail().equalsIgnoreCase(email)) {
+            throw new RuntimeException("Email does not match order details");
+        }
+
+        OrderStatus status = order.getStatus();
+        if (status == OrderStatus.CANCELLED) {
+            throw new RuntimeException("Order already cancelled");
+        }
+        if (status == OrderStatus.COMPLETED) {
+            throw new RuntimeException("Order cannot be cancelled now. Order is Completed now");
+        }
+        if (status == OrderStatus.OUT_FOR_DELIVERY) {
+            throw new RuntimeException("Order is out for delivery and cannot be cancelled now. Please contact the shop.");
+        }
+        if (status == OrderStatus.RETURNED || status == OrderStatus.REFUNDED) {
+            throw new RuntimeException("Order is already " + status.name().toLowerCase() + " and cannot be cancelled");
+        }
+
+        if (orderRequestRepo.existsByOrderIdAndTypeAndStatusIn(orderId, RequestType.CANCEL_REQUEST, List.of(RequestStatus.PENDING))) {
+            throw new RuntimeException("A cancellation request has already been sent for this order");
+        }
+
+        OrderRequest req = new OrderRequest();
+        req.setOrder(order);
+        req.setCustomerEmail(order.getCustomerEmail());
+        req.setType(RequestType.CANCEL_REQUEST);
+        req.setMessage(reason);
+        req.setStatus(RequestStatus.PENDING);
+        orderRequestRepo.save(req);
+
+        recordTimeline(order, "CANCEL_REQUESTED", "Cancellation Requested", reason, "Customer");
+
+        if (order.getShop() != null) {
+            notificationService.createNotification(
+                    order.getShop(),
+                    "Cancellation Requested",
+                    "Customer asked to cancel Order #" + order.getId() + ": " + reason
+            );
+            if (order.getShop().getOwnerEmail() != null) {
+                emailNotificationService.sendMail(
+                        order.getShop().getOwnerEmail(),
+                        "Cancellation Request - Order #" + order.getId(),
+                        "A customer asked to cancel Order #" + order.getId()
+                                + " (Amount: \u20B9" + order.getTotalAmount() + ").\nReason: " + reason
+                                + "\nPlease approve or reject the request in your Orders page."
+                );
+            }
+        }
+    }
+
+    private OrderRequest pendingCancellation(Long orderId) {
+        return orderRequestRepo.findTopByOrderIdAndTypeOrderByCreatedAtDesc(orderId, RequestType.CANCEL_REQUEST)
+                .filter(r -> r.getStatus() == RequestStatus.PENDING)
+                .orElseThrow(() -> new RuntimeException("There is no pending cancellation request for this order"));
+    }
+
+    private static String cleanNote(String text, String fallback) {
+        String v = text == null ? "" : text.trim();
+        if (v.isEmpty()) {
+            return fallback;
+        }
+        if (v.length() > 300) {
+            throw new IllegalArgumentException("Message must be 300 characters or less");
+        }
+        return v;
+    }
+
+    @Transactional
+    @Override
+    public void approveCancellationByOwner(Long orderId, String responseMessage) {
+        Order order = orderRepo.findById(orderId)
+                .orElseThrow(() -> new RuntimeException("Order not found"));
+        OrderRequest req = pendingCancellation(orderId);
+        String note = cleanNote(responseMessage, "Cancellation approved");
+
+        OrderStatus status = order.getStatus();
+        if (status != OrderStatus.NEW && status != OrderStatus.PAID && status != OrderStatus.CONFIRMED) {
+            throw new RuntimeException("This order is already " + status.name().toLowerCase().replace('_', ' ')
+                    + " and can no longer be cancelled");
+        }
+
+        // money was paid by UPI: the owner still has to pay it back
+        boolean refundDue = order.getPaymentMode() == PaymentMode.UPI && status != OrderStatus.NEW;
+
+        stockManagementService.restoreOrderStock(order);
+        order.setStatus(OrderStatus.CANCELLED);
+        order.setCancelledBy(CancelledBy.CUSTOMER);
+        order.setCancelReason(req.getMessage());
+        if (refundDue) {
+            order.setReturnRefundAmount(order.getTotalAmount());
+            order.setReturnRefundStatus(ReturnRefundStatus.PENDING_REFUND);
+        }
+        orderRepo.save(order);
+        promoCodeService.reverseShopOrderPromos(order.getShop(), order.getId(), order.getOrderNumber(), order.getCustomerEmail());
+
+
+        req.setStatus(RequestStatus.APPROVED);
+        req.setOwnerResponse(note);
+        orderRequestRepo.save(req);
+
+        recordTimeline(order, "CANCELLED", "Order Cancelled", req.getMessage(), "Customer (approved by shop)");
+
+        if (order.getCustomerEmail() != null && !order.getCustomerEmail().isBlank()) {
+            emailNotificationService.sendMail(
+                    order.getCustomerEmail(),
+                    "Cancellation Approved - Order #" + order.getId(),
+                    "Your request to cancel Order #" + order.getId() + " was approved.\n" + note
+                            + (refundDue ? "\nThe shop will pay back \u20B9" + order.getTotalAmount() + " you paid." : "")
+            );
+        }
+    }
+
+    @Transactional
+    @Override
+    public void rejectCancellationByOwner(Long orderId, String responseMessage) {
+        Order order = orderRepo.findById(orderId)
+                .orElseThrow(() -> new RuntimeException("Order not found"));
+        OrderRequest req = pendingCancellation(orderId);
+        String note = cleanNote(responseMessage, "Cancellation request rejected by the shop owner");
+
+        req.setStatus(RequestStatus.REJECTED);
+        req.setOwnerResponse(note);
+        orderRequestRepo.save(req);
+
+        recordTimeline(order, "CANCEL_REJECTED", "Cancellation Request Rejected", note, "Shop Owner");
+
+        if (order.getCustomerEmail() != null && !order.getCustomerEmail().isBlank()) {
+            emailNotificationService.sendMail(
+                    order.getCustomerEmail(),
+                    "Cancellation Request Update - Order #" + order.getId(),
+                    "Your request to cancel Order #" + order.getId() + " was not approved.\nReason: " + note
+            );
+        }
+    }
+
+    /* ================= RETURN SELECTION (part returns) ================= */
+    /** @return null when the whole order is returned, else "itemId:qty,itemId:qty" */
+    private String encodeReturnSelection(Order order, List<ReturnItemSelection> items) {
+        if (items == null || items.isEmpty()) {
+            return null;
+        }
+        Map<Long, Integer> chosen = new LinkedHashMap<>();
+        for (ReturnItemSelection s : items) {
+            if (s == null || s.getItemId() == null) {
+                throw new IllegalArgumentException("Please choose the items to return");
+            }
+            if (chosen.containsKey(s.getItemId())) {
+                throw new IllegalArgumentException("An item is chosen twice");
+            }
+            OrderItem line = order.getItems().stream()
+                    .filter(i -> s.getItemId().equals(i.getId()))
+                    .findFirst()
+                    .orElseThrow(() -> new IllegalArgumentException("That item is not in this order"));
+            int qty = s.getQuantity() == null ? 0 : s.getQuantity();
+            if (qty < 1 || qty > line.getQuantity()) {
+                throw new IllegalArgumentException("Quantity for " + line.getProductName() + " must be between 1 and " + line.getQuantity());
+            }
+            chosen.put(line.getId(), qty);
+        }
+        boolean everything = order.getItems().stream()
+                .allMatch(i -> Integer.valueOf(chosen.getOrDefault(i.getId(), 0)).equals(i.getQuantity()));
+        if (everything) {
+            return null;
+        }
+        return chosen.entrySet().stream().map(en -> en.getKey() + ":" + en.getValue()).collect(Collectors.joining(","));
+    }
+
+    private static Map<Long, Integer> decodeReturnSelection(String raw) {
+        Map<Long, Integer> out = new LinkedHashMap<>();
+        if (raw == null || raw.isBlank()) {
+            return out;
+        }
+        for (String part : raw.split(",")) {
+            String[] kv = part.split(":");
+            if (kv.length == 2) {
+                try {
+                    out.put(Long.valueOf(kv[0].trim()), Integer.valueOf(kv[1].trim()));
+                } catch (NumberFormatException ignored) {
+                    // a damaged value is skipped
+                }
+            }
+        }
+        return out;
+    }
+
+    /** The items and quantities of this return: everything when no selection was made. */
+    private Map<OrderItem, Integer> returnLines(Order order, OrderRequest request) {
+        Map<OrderItem, Integer> lines = new LinkedHashMap<>();
+        Map<Long, Integer> chosen = decodeReturnSelection(request == null ? null : request.getReturnItems());
+        if (order.getItems() == null) {
+            return lines;
+        }
+        for (OrderItem item : order.getItems()) {
+            if (chosen.isEmpty()) {
+                lines.put(item, item.getQuantity());
+            } else if (chosen.containsKey(item.getId())) {
+                lines.put(item, Math.min(chosen.get(item.getId()), item.getQuantity()));
+            }
+        }
+        return lines;
+    }
+
+    private List<ReturnItemSelection> returnSelectionView(Order order, OrderRequest request) {
+        return returnLines(order, request).entrySet().stream()
+                .map(en -> new ReturnItemSelection(en.getKey().getId(), en.getValue()))
+                .collect(Collectors.toList());
+    }
+
+    private List<Map<String, Object>> itemViews(Order order) {
+        List<Map<String, Object>> out = new ArrayList<>();
+        if (order.getItems() != null) {
+            for (OrderItem i : order.getItems()) {
+                Map<String, Object> m = new LinkedHashMap<>();
+                m.put("itemId", i.getId());
+                m.put("productName", i.getProductName());
+                m.put("unitPrice", i.getUnitPrice());
+                m.put("quantity", i.getQuantity());
+                out.add(m);
+            }
+        }
+        return out;
     }
 
 
@@ -1598,8 +1904,17 @@ public class OrderServiceImpl implements OrderService{
     @Override
     @Transactional
     public void requestReturnByCustomer(Long orderId, String email, String reason) {
+        requestReturnByCustomer(orderId, email, reason, null);
+    }
+
+    @Override
+    @Transactional
+    public void requestReturnByCustomer(Long orderId, String email, String reason, List<ReturnItemSelection> items) {
         if (reason == null || reason.isBlank()) {
             throw new IllegalArgumentException("Return reason is required");
+        }
+        if (reason.trim().length() > 500) {
+            throw new IllegalArgumentException("Reason must be 500 characters or less");
         }
 
         Order order = orderRepo.findById(orderId)
@@ -1632,12 +1947,20 @@ public class OrderServiceImpl implements OrderService{
             throw new RuntimeException("A return request has already been submitted for this order");
         }
 
+        String selection = encodeReturnSelection(order, items);
+        String itemsText = selection == null ? "" : " (part return: "
+                + returnLines(order, null).keySet().stream()
+                .filter(it -> decodeReturnSelection(selection).containsKey(it.getId()))
+                .map(it -> it.getProductName() + " x" + decodeReturnSelection(selection).get(it.getId()))
+                .collect(Collectors.joining(", ")) + ")";
+
         OrderRequest req = new OrderRequest();
         req.setOrder(order);
         req.setCustomerEmail(order.getCustomerEmail());
         req.setType(RequestType.RETURN);
         req.setMessage(reason.trim());
         req.setStatus(RequestStatus.PENDING);
+        req.setReturnItems(selection);
         orderRequestRepo.save(req);
 
         order.setReturnReason(reason.trim());
@@ -1648,7 +1971,7 @@ public class OrderServiceImpl implements OrderService{
                 order,
                 "RETURN_REQUESTED",
                 "Return Requested",
-                reason.trim(),
+                reason.trim() + itemsText,
                 "Customer"
         );
 
@@ -1697,15 +2020,30 @@ public class OrderServiceImpl implements OrderService{
             orderRequestRepo.save(returnReq);
         }
 
+        Map<OrderItem, Integer> lines = returnLines(order, returnReq);
+        boolean wholeOrder = returnReq == null || returnReq.getReturnItems() == null || returnReq.getReturnItems().isBlank();
+
         if (restoreStock && order.getStatus() != OrderStatus.RETURNED && order.getItems() != null) {
-            stockManagementService.restoreOrderStock(order);
+            if (wholeOrder) {
+                stockManagementService.restoreOrderStock(order);
+            } else {
+                stockManagementService.restoreItemStock(order.getShop(), lines);
+            }
         }
 
         order.setStatus(OrderStatus.RETURNED);
         if (order.getReturnedAt() == null) {
             order.setReturnedAt(LocalDateTime.now(zone()));
         }
-        order.setReturnRefundAmount(order.getTotalAmount());
+        if (order.getReturnRefundAmount() == null || order.getReturnRefundStatus() == null) {
+            // what the shop owes back: the whole order, or only the price of the chosen items
+            order.setReturnRefundAmount(wholeOrder
+                    ? order.getTotalAmount()
+                    : lines.entrySet().stream()
+                    .map(en -> en.getKey().getUnitPrice().multiply(BigDecimal.valueOf(en.getValue())))
+                    .reduce(BigDecimal.ZERO, BigDecimal::add)
+                    .setScale(2, RoundingMode.HALF_UP));
+        }
         if (markResolved) {
             order.setReturnRefundStatus(ReturnRefundStatus.RESOLVED);
             order.setReturnResolvedAt(LocalDateTime.now(zone()));
@@ -1775,17 +2113,39 @@ public class OrderServiceImpl implements OrderService{
     @Override
     @Transactional
     public void resolveReturnRefundByOwner(Long orderId, String refundRef, String responseMessage) {
+        resolveReturnRefundByOwner(orderId, refundRef, responseMessage, null);
+    }
+
+    @Override
+    @Transactional
+    public void resolveReturnRefundByOwner(Long orderId, String refundRef, String responseMessage, BigDecimal amount) {
         Order order = orderRepo.findById(orderId)
                 .orElseThrow(() -> new RuntimeException("Order not found"));
 
-        if (order.getStatus() != OrderStatus.RETURNED) {
+        boolean cancelledRefund = order.getStatus() == OrderStatus.CANCELLED
+                && order.getReturnRefundStatus() == ReturnRefundStatus.PENDING_REFUND;
+        if (order.getStatus() != OrderStatus.RETURNED && !cancelledRefund) {
             throw new RuntimeException("Order must be in RETURNED status before resolving refund");
         }
         if (order.getReturnRefundStatus() == ReturnRefundStatus.RESOLVED) {
             throw new RuntimeException("Refund has already been resolved for this order");
         }
 
-        order.setReturnRefundAmount(order.getTotalAmount());
+        BigDecimal due = order.getReturnRefundAmount() != null ? order.getReturnRefundAmount() : order.getTotalAmount();
+        BigDecimal refund = due;
+        if (amount != null) {
+            if (amount.signum() <= 0) {
+                throw new IllegalArgumentException("Refund amount must be more than 0");
+            }
+            if (amount.stripTrailingZeros().scale() > 2) {
+                throw new IllegalArgumentException("Refund amount can have at most 2 decimals");
+            }
+            refund = amount.setScale(2, RoundingMode.HALF_UP);
+            if (refund.compareTo(due) > 0) {
+                throw new IllegalArgumentException("Refund cannot be more than " + due);
+            }
+        }
+        order.setReturnRefundAmount(refund);
         order.setReturnRefundStatus(ReturnRefundStatus.RESOLVED);
         if (refundRef != null && !refundRef.isBlank()) {
             order.setReturnRefundRef(refundRef.trim());

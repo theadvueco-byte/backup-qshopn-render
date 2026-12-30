@@ -51,6 +51,11 @@ public class GlobalExceptionHandler {
         return buildResponse(HttpStatus.FORBIDDEN, "Upgrade Required", message, request, null);
     }
 
+    @ExceptionHandler(TooManyRequestsException.class)
+    public ResponseEntity<?> handleTooManyRequests(TooManyRequestsException ex, HttpServletRequest request) {
+        return buildResponse(HttpStatus.TOO_MANY_REQUESTS, "Too Many Requests", ex.getMessage(), request, null);
+    }
+
     @ExceptionHandler(TrialExpiredException.class)
     public ResponseEntity<?> handleTrialExpired(TrialExpiredException ex, HttpServletRequest request) {
         String message = ex.getMessage() != null ? ex.getMessage() : "Trial or subscription expired";
@@ -243,7 +248,7 @@ public class GlobalExceptionHandler {
         // Categorize by common domain messages
         if (lower.contains("not found")) {
             return buildResponse(HttpStatus.NOT_FOUND, "Not Found", message, request, null);
-        } else if (lower.contains("unauthorized") || lower.contains("invalid credentials") || lower.contains("not authenticated")) {
+        } else if (lower.contains("unauthorized") || lower.contains("invalid credentials") || lower.contains("invalid email or password") || lower.contains("not authenticated")) {
             return buildResponse(HttpStatus.UNAUTHORIZED, "Unauthorized", message, request, null);
         } else if (lower.contains("forbidden") || lower.contains("not allowed in your plan") || lower.contains("suspended")) {
             return buildResponse(HttpStatus.FORBIDDEN, "Forbidden", message, request, null);
