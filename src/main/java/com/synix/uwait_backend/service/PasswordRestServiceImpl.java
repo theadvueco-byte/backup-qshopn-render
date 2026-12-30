@@ -28,7 +28,7 @@ import java.time.LocalDateTime;
 @RequiredArgsConstructor
 public class PasswordRestServiceImpl implements PasswordResetService {
 
-    private static final long CODE_VALID_MINUTES = 10;
+    private static final long CODE_VALID_MINUTES = 5;
     /** After the code is verified the owner has this long to set the new password. */
     private static final long RESET_WINDOW_MINUTES = 10;
     private static final long RESEND_WAIT_SECONDS = 30;

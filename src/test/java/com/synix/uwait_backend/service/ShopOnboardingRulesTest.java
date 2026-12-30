@@ -249,4 +249,36 @@ class ShopOnboardingRulesTest {
         assertTrue(link.startsWith("upi://pay?pa=platform@bank&pn=qshopn&am=1&cu=INR"));
         assertTrue(link.endsWith("VERIFY_SHOP_00000000-0000-0000-0000-000000000042"));
     }
+
+    // ----- an owner who stopped in the middle continues at the first unfinished step -----
+
+    @Test
+    void theOwnerContinuesAtTheFirstStepThatIsNotSavedYet() {
+        when(shopRepository.findByOwner_Email("owner@example.com")).thenReturn(Optional.empty());
+        assertEquals("/onboarding/info", service.nextStep("owner@example.com"));
+
+        when(shopRepository.findByOwner_Email("owner@example.com")).thenReturn(Optional.of(shop));
+        assertEquals("/onboarding/info", service.nextStep("owner@example.com"));
+
+        shop.setShopName("Demo Shop");
+        shop.setCategory("Grocery");
+        shop.setWhatsappNumber("9876543210");
+        assertEquals("/onboarding/address", service.nextStep("owner@example.com"));
+
+        shop.setFullAddress("12 Main Road");
+        shop.setCity("Chennai");
+        assertEquals("/onboarding/address", service.nextStep("owner@example.com")); // pincode still missing
+        shop.setPincode("600001");
+        assertEquals("/onboarding/branding", service.nextStep("owner@example.com"));
+
+        shop.setLogoPath("logos/a.png");
+        assertEquals("/onboarding/location", service.nextStep("owner@example.com"));
+        shop.setGpsLocation("13.08,80.27");
+        assertEquals("/onboarding/location", service.nextStep("owner@example.com")); // photo still missing
+        shop.setShopPhotoPath("shop-photos/a.png");
+        assertEquals("/onboarding/upi-verify", service.nextStep("owner@example.com"));
+
+        shop.setUpiScreenshotPath("upi-screenshots/a.png");
+        assertEquals("done", service.nextStep("owner@example.com"));
+    }
 }

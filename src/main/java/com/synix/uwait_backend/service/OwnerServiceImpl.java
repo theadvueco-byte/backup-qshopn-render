@@ -637,7 +637,7 @@ public List<TopProductResponse> getTopProducts(String ownerEmail) {
         EmailOtp emailOtp = new EmailOtp();
         emailOtp.setOtp(otp);
         emailOtp.setPurpose("DELETE");
-        emailOtp.setExpiryTime(LocalDateTime.now(java.time.ZoneId.of("Asia/Kolkata")).plusMinutes(10));
+        emailOtp.setExpiryTime(LocalDateTime.now(java.time.ZoneId.of("Asia/Kolkata")).plusMinutes(5));
         emailOtp.setVerified(false);
         emailOtp.setAttempts(0);
         emailOtp.setUser(user);

@@ -78,6 +78,12 @@ public class ShopOnboardingController {
         return ResponseEntity.ok(Map.of("message", "Location proof submitted successfully"));
     }
 
+    /** Where an owner who stopped in the middle should continue. */
+    @GetMapping("/progress")
+    public ResponseEntity<?> progress(Authentication auth) {
+        return ResponseEntity.ok(Map.of("nextStep", service.nextStep(email(auth))));
+    }
+
     @GetMapping("/upi-link")
     public ResponseEntity<?> upi(Authentication auth) {
         String upiLink = service.getUpiLink(email(auth));

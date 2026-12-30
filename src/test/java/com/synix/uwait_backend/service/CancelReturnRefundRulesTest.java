@@ -381,6 +381,8 @@ class CancelReturnRefundRulesTest {
         assertEquals(5, product2.getStock());   // the other product stays as it was
         assertEquals(new BigDecimal("100.00"), order.getReturnRefundAmount());
         assertEquals(ReturnRefundStatus.PENDING_REFUND, order.getReturnRefundStatus());
+        // only some items came back: nothing is given back to the customer
+        verify(promoCodeService, never()).reverseShopOrderPromos(any(), any(), any(), any());
     }
 
     @Test
@@ -394,6 +396,8 @@ class CancelReturnRefundRulesTest {
         assertEquals(12, product.getStock());
         assertEquals(6, product2.getStock());
         assertEquals(new BigDecimal("240.00"), order.getReturnRefundAmount());
+        // the whole order came back: the coupon and the gift card are given back, once
+        verify(promoCodeService, times(1)).reverseShopOrderPromos(eq(shop), eq(42L), any(), any());
     }
 
     // ----- the refund amount -----
