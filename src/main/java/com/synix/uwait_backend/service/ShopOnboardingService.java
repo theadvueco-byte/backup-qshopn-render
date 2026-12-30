@@ -37,4 +37,7 @@ public interface ShopOnboardingService {
 
      Map<String, Object> getFullShopOnboardingDetails(String shopCode);
 
+
+    /** The page the owner should continue at: the first step that is not saved yet, or "done". */
+    String nextStep(String ownerEmail);
 }

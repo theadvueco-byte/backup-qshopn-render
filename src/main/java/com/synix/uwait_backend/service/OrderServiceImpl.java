@@ -2022,6 +2022,7 @@ public class OrderServiceImpl implements OrderService{
 
         Map<OrderItem, Integer> lines = returnLines(order, returnReq);
         boolean wholeOrder = returnReq == null || returnReq.getReturnItems() == null || returnReq.getReturnItems().isBlank();
+        boolean firstApproval = order.getStatus() != OrderStatus.RETURNED;
 
         if (restoreStock && order.getStatus() != OrderStatus.RETURNED && order.getItems() != null) {
             if (wholeOrder) {
@@ -2051,6 +2052,10 @@ public class OrderServiceImpl implements OrderService{
             order.setReturnRefundStatus(ReturnRefundStatus.PENDING_REFUND);
         }
         orderRepo.save(order);
+        if (wholeOrder && firstApproval) {
+            // the whole order came back: the coupon and the gift card used on it are given back too
+            promoCodeService.reverseShopOrderPromos(order.getShop(), order.getId(), order.getOrderNumber(), order.getCustomerEmail());
+        }
 
         recordTimeline(
                 order,

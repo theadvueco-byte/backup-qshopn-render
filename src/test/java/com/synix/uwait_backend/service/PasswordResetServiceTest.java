@@ -98,7 +98,8 @@ class PasswordResetServiceTest {
         verify(otpRepo).save(saved.capture());
         assertTrue(saved.getValue().isResetCode());
         assertTrue(saved.getValue().getOtp().matches("\\d{6}"));
-        assertTrue(saved.getValue().getExpiryTime().isAfter(LocalDateTime.now().plusMinutes(9)));
+        assertTrue(saved.getValue().getExpiryTime().isAfter(LocalDateTime.now().plusMinutes(4)));
+        assertTrue(saved.getValue().getExpiryTime().isBefore(LocalDateTime.now().plusMinutes(6))); // valid for 5 minutes
     }
 
     @Test

@@ -31,7 +31,7 @@ public interface OrderRepository extends JpaRepository<Order, Long> {
 
   //  long countCurrentMonthOrders(Long id);
 
-    @Query("SELECT COUNT(o) FROM Order o WHERE o.shop.id = :shopId AND MONTH(o.createdAt) = MONTH(CURRENT_DATE) AND YEAR(o.createdAt) = YEAR(CURRENT_DATE)")
+    @Query("SELECT COUNT(o) FROM Order o WHERE o.shop.id = :shopId AND MONTH(o.createdAt) = MONTH(CURRENT_DATE) AND YEAR(o.createdAt) = YEAR(CURRENT_DATE) AND o.status NOT IN (com.synix.uwait_backend.model.OrderStatus.CANCELLED, com.synix.uwait_backend.model.OrderStatus.REFUNDED)")
     long countCurrentMonthOrders(@Param("shopId") UUID shopId);
 
 

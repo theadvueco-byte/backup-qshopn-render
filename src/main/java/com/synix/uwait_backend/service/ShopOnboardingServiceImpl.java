@@ -109,6 +109,27 @@ public class ShopOnboardingServiceImpl implements ShopOnboardingService{
         }
     }
 
+    @Override
+    public String nextStep(String ownerEmail) {
+        Shop shop = shopRepository.findByOwner_Email(ownerEmail).orElse(null);
+        if (shop == null || blank(shop.getShopName()) || blank(shop.getCategory()) || blank(shop.getWhatsappNumber())) {
+            return "/onboarding/info";
+        }
+        if (blank(shop.getFullAddress()) || blank(shop.getCity()) || blank(shop.getPincode())) {
+            return "/onboarding/address";
+        }
+        if (blank(shop.getLogoPath())) {
+            return "/onboarding/branding";
+        }
+        if (blank(shop.getGpsLocation()) || blank(shop.getShopPhotoPath())) {
+            return "/onboarding/location";
+        }
+        if (blank(shop.getUpiScreenshotPath())) {
+            return "/onboarding/upi-verify";
+        }
+        return "done";
+    }
+
     // Save basic business info
     @Override
     public void saveBusinessInfo(String email, String name, String category, String whatsapp) {
