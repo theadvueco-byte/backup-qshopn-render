@@ -10,6 +10,14 @@ import java.time.LocalDate;
 import java.time.LocalDateTime;
 
 @Entity
+@Table(
+        name = "subscription_request",
+        indexes = {
+                @Index(name = "idx_sub_req_status_next_check", columnList = "status, nextCheckAt, requestedAt"),
+                @Index(name = "idx_sub_req_rzp_order_id", columnList = "razorpayOrderId"),
+                @Index(name = "idx_sub_req_rzp_payment_status", columnList = "razorpayPaymentId, status")
+        }
+)
 @Getter
 @Setter
 @Builder
@@ -38,6 +46,16 @@ public class SubscriptionRequest {
 
     private String razorpayOrderId;
     private String razorpayPaymentId;
+    private String paymentMethod;
+    private String failureReason;
+
+    @Builder.Default
+    private Integer reconcileAttempts = 0;
+
+    private LocalDateTime nextCheckAt;
+
+    @Builder.Default
+    private String currency = "INR";
 
     private LocalDateTime requestedAt;
     private LocalDateTime approvedAt;

@@ -1,12 +1,12 @@
 package com.synix.uwait_backend.service;
 
+import com.synix.uwait_backend.config.DateTimeProvider;
 import com.synix.uwait_backend.repository.NotificationRepository;
-import jakarta.transaction.Transactional;
 import lombok.RequiredArgsConstructor;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
-import java.time.LocalDate;
 import java.time.LocalDateTime;
 
 @Service
@@ -14,6 +14,7 @@ import java.time.LocalDateTime;
 public class NotificationCleanupService {
 
     private final NotificationRepository notificationRepo;
+    private final DateTimeProvider dateTimeProvider;
 
     // Scheduler (auto)
     @Scheduled(cron = "0 0 0 * * ?")
@@ -26,7 +27,7 @@ public class NotificationCleanupService {
     @Transactional
     public long deleteOldNotifications() {
 
-        LocalDateTime todayStart = LocalDate.now().atStartOfDay();
+        LocalDateTime todayStart = dateTimeProvider.today().atStartOfDay();
 
         return notificationRepo.deleteByCreatedAtBefore(todayStart);
     }

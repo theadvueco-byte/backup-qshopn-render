@@ -5,13 +5,17 @@ import com.synix.uwait_backend.dto.CreateOrderRequest;
 import com.synix.uwait_backend.dto.PublicShopResponse;
 import com.synix.uwait_backend.model.*;
 import com.synix.uwait_backend.repository.CategoryRepository;
+import com.synix.uwait_backend.repository.OrderRepository;
 import com.synix.uwait_backend.repository.ShopRepository;
 import com.synix.uwait_backend.service.OrderService;
 import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpHeaders;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
+import org.springframework.web.server.ResponseStatusException;
 import jakarta.validation.Valid;
 import org.springframework.web.multipart.MultipartFile;
 
@@ -28,7 +32,11 @@ public class PublicOrderController {
     private final OrderService orderService;
     private final ShopRepository shopRepo;
     private final CategoryRepository categoryRepo;
+    private final OrderRepository orderRepo;
     private final com.synix.uwait_backend.service.OrderTrackAccess orderTrackAccess;
+
+    @Value("${app.upi.qr-expiry-seconds:300}")
+    private int upiQrExpirySeconds = 300;
 
     /** At most 20 calls a minute from one address for these customer actions (also stops order-number guessing). */
     private static void limit(jakarta.servlet.http.HttpServletRequest request, String name) {
@@ -36,6 +44,15 @@ public class PublicOrderController {
         String ip = forwarded != null && !forwarded.isBlank() ? forwarded.split(",")[0].trim() : request.getRemoteAddr();
         if (!com.synix.uwait_backend.util.RateLimiter.tryAcquire(name + ":" + ip, 20, 60_000L)) {
             throw new com.synix.uwait_backend.exception.TooManyRequestsException("Too many requests. Please wait a minute and try again");
+        }
+    }
+
+    private void requireOrderInShop(Long orderId, String shopCode) {
+        Order order = orderRepo.findById(orderId)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Order not found"));
+        if (order.getShop() == null || order.getShop().getPublicCode() == null
+                || !order.getShop().getPublicCode().equalsIgnoreCase(shopCode)) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Order not found for this shop");
         }
     }
 
@@ -128,21 +145,28 @@ public class PublicOrderController {
     }
     /* -------- GET UPI LINK -------- */
     @GetMapping("/{code}/order/{id}/pay-upi")
-    public ResponseEntity<?> payViaUpi(@PathVariable Long id, jakarta.servlet.http.HttpServletRequest http) {
-        limit(http, "order-pay-upi");
-        return ResponseEntity.ok(
-                Map.of("upiLink", orderService.generateUpiLink(id))
-        );
+    public ResponseEntity<?> payViaUpi(@PathVariable String code, @PathVariable Long id) {
+        requireOrderInShop(id, code);
+        String upiLink = orderService.generateUpiLink(id);
+        int ttlSeconds = Math.max(upiQrExpirySeconds, 60);
+        String expiresAt = java.time.Instant.now().plusSeconds(ttlSeconds).toString();
+        return ResponseEntity.ok(Map.of(
+                "upiLink", upiLink,
+                "expiresInSeconds", ttlSeconds,
+                "expiresAt", expiresAt
+        ));
     }
 
     /* -------- CONFIRM PAYMENT -------- */
     @PostMapping("/{code}/order/{id}/confirm-payment")
     public ResponseEntity<?> confirmPayment(
+            @PathVariable String code,
             @PathVariable Long id,
             @RequestParam("screenshot") MultipartFile screenshot,
             jakarta.servlet.http.HttpServletRequest http
     ) throws IOException {
         limit(http, "order-confirm-payment");
+        requireOrderInShop(id, code);
         orderService.confirmPayment(id, screenshot);
         return ResponseEntity.ok(Map.of("message", "Payment confirmed"));
     }
@@ -150,34 +174,64 @@ public class PublicOrderController {
 
     @PatchMapping("/{code}/{id}/cancel")
     public ResponseEntity<?> cancelOrder(
+            @PathVariable String code,
             @PathVariable Long id,
             @RequestBody CancelOrderRequest request,
             @RequestHeader(value = "X-Order-Token", required = false) String token,
             jakarta.servlet.http.HttpServletRequest http
     ) throws IOException {
         limit(http, "order-cancel");
-        // cancelling needs the OTP check, like looking at the order
-        orderTrackAccess.require(id, request.getEmail(), token);
-        orderService.requestCancellationByCustomer(
+        requireOrderInShop(id, code);
+        requireUnpaidUpiOrder(id);
+        orderService.cancelOrderByCustomer(
                 id,
                 request.getEmail(),
                 request.getReason()
         );
 
         return ResponseEntity.ok(Map.of(
-                "message", "Cancellation request sent to the shop"
+                "message", "Order cancelled successfully"
         ));
+    }
+
+    /** The payment page may cancel an order at once, but only while it still waits for the UPI payment. */
+    private void requireUnpaidUpiOrder(Long orderId) {
+        Order order = orderRepo.findById(orderId)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Order not found"));
+        if (order.getStatus() != com.synix.uwait_backend.model.OrderStatus.NEW
+                || order.getPaymentMode() != com.synix.uwait_backend.model.PaymentMode.UPI) {
+            throw new IllegalArgumentException("Please send a cancellation request from the order tracking page");
+        }
+    }
+
+    /** From the order tracking page: the shop owner decides on the request. */
+    @PatchMapping("/{code}/{id}/cancel-request")
+    public ResponseEntity<?> requestCancellation(
+            @PathVariable String code,
+            @PathVariable Long id,
+            @RequestBody CancelOrderRequest request,
+            @RequestHeader(value = "X-Order-Token", required = false) String token,
+            jakarta.servlet.http.HttpServletRequest http
+    ) {
+        limit(http, "order-cancel-request");
+        requireOrderInShop(id, code);
+        // asking to cancel needs the OTP check, like looking at the order
+        orderTrackAccess.require(id, request.getEmail(), token);
+        orderService.requestCancellationByCustomer(id, request.getEmail(), request.getReason());
+        return ResponseEntity.ok(Map.of("message", "Cancellation request sent to the shop"));
     }
 
 
     @PostMapping("/{code}/{id}/return")
     public ResponseEntity<?> requestReturn(
+            @PathVariable String code,
             @PathVariable Long id,
             @RequestBody CancelOrderRequest request,
             @RequestHeader(value = "X-Order-Token", required = false) String token,
             jakarta.servlet.http.HttpServletRequest http
     ) {
         limit(http, "order-return");
+        requireOrderInShop(id, code);
         orderTrackAccess.require(id, request.getEmail(), token);
         orderService.requestReturnByCustomer(
                 id,
@@ -213,6 +267,7 @@ public class PublicOrderController {
 
     @GetMapping("/{code}/order-status")
     public ResponseEntity<?> getOrderStatus(
+            @PathVariable String code,
             @RequestParam String orderId,
             @RequestParam String email,
             @RequestHeader(value = "X-Order-Token", required = false) String token,

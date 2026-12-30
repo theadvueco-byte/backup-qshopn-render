@@ -12,14 +12,21 @@ import com.synix.uwait_backend.model.subscription.SubscriptionPlan;
 import com.synix.uwait_backend.repository.*;
 import com.synix.uwait_backend.service.FeatureGuardService;
 import com.synix.uwait_backend.service.FileStorageService;
+import com.synix.uwait_backend.service.MoneyCalculationService;
 import com.synix.uwait_backend.service.SubscriptionGuardService;
 import jakarta.transaction.Transactional;
 import lombok.RequiredArgsConstructor;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Sort;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.multipart.MultipartFile;
+import org.springframework.web.server.ResponseStatusException;
 
 import java.io.IOException;
 import java.math.BigDecimal;
@@ -43,11 +50,45 @@ public class ProductController {
     private final FeatureGuardService featureGuard;
 
 
+    private static final BigDecimal MAX_PRODUCT_PRICE = new BigDecimal("99999999");
+
+    private String validateAndNormalizeProduct(
+            String name,
+            BigDecimal mrpPrice,
+            BigDecimal sellingPrice,
+            BigDecimal deliveryCharge,
+            Integer stock
+    ) {
+        String cleanName = name == null ? "" : name.trim();
+        if (cleanName.isEmpty()) {
+            throw new IllegalArgumentException("Product name is required");
+        }
+        if (cleanName.length() > 100) {
+            throw new IllegalArgumentException("Product name must be 100 characters or fewer");
+        }
+        if (mrpPrice == null || mrpPrice.compareTo(BigDecimal.ZERO) <= 0) {
+            throw new IllegalArgumentException("MRP must be greater than 0");
+        }
+        if (mrpPrice.compareTo(MAX_PRODUCT_PRICE) > 0) {
+            throw new IllegalArgumentException("MRP must not exceed 99,999,999");
+        }
+        if (sellingPrice != null && (sellingPrice.compareTo(BigDecimal.ZERO) < 0 || sellingPrice.compareTo(mrpPrice) > 0)) {
+            throw new IllegalArgumentException("Selling price must be between 0 and MRP");
+        }
+        if (deliveryCharge != null && deliveryCharge.compareTo(BigDecimal.ZERO) < 0) {
+            throw new IllegalArgumentException("Delivery charge cannot be negative");
+        }
+        if (stock == null || stock < 0) {
+            throw new IllegalArgumentException("Stock cannot be negative");
+        }
+        return cleanName;
+    }
+
     /* ---------- CREATE ---------- */
     @PostMapping(consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
     public ResponseEntity<?> addProduct(
             @RequestParam String name,
-            @RequestParam String description,
+            @RequestParam(required = false, defaultValue = "") String description,
             @RequestParam BigDecimal mrpPrice,
             @RequestParam(required = false) Integer offerPercent,
             @RequestParam(required = false) BigDecimal sellingPrice,
@@ -58,9 +99,10 @@ public class ProductController {
             @RequestParam(required = false) String deliveryDetails,
             @RequestParam(required = false) String highlights,
             @RequestParam(required = false) String warrantyInfo,
-            @RequestParam MultipartFile[] images,
+            @RequestParam(required = false) MultipartFile[] images,
             Authentication auth
     ) throws IOException {
+        String cleanName = validateAndNormalizeProduct(name, mrpPrice, sellingPrice, deliveryCharge, stock);
         // Get shop
         Shop shop = shopRepo.findByOwner_Email(auth.getName())
                 .orElseThrow(() -> new RuntimeException("Shop not found"));
@@ -68,12 +110,14 @@ public class ProductController {
         // PLAN CHECK: ensure shop can add a product
         guard.checkProductLimit(shop);
 
-        // Category
+        // Category (must belong to the same shop)
         Category category = categoryRepo.findById(categoryId)
                 .orElseThrow(() -> new RuntimeException("Category not found"));
-        // a product can only use a category of its own shop
         if (category.getShop() == null || !category.getShop().getId().equals(shop.getId())) {
-            throw new RuntimeException("Category not found");
+            throw new org.springframework.web.server.ResponseStatusException(
+                    org.springframework.http.HttpStatus.FORBIDDEN,
+                    "Category does not belong to your shop"
+            );
         }
 
         // 🔐 PRODUCT OFFER CHECK
@@ -81,24 +125,14 @@ public class ProductController {
             featureGuard.checkFeature(shop, SubscriptionFeature.PRODUCT_OFFERS);
         }
 
-        // 2️⃣ 🔥 OFFER → SELLING PRICE CALCULATION (HERE)
-        BigDecimal finalSellingPrice;
-
-
-        if (offerPercent != null) {
-            finalSellingPrice = mrpPrice.subtract(
-                    mrpPrice.multiply(BigDecimal.valueOf(offerPercent))
-                            .divide(BigDecimal.valueOf(100))
-            );
-        } else if (sellingPrice != null) {
-            finalSellingPrice = sellingPrice;
-        } else {
-            finalSellingPrice = mrpPrice;
-        }
+        // 2️⃣ 🔥 OFFER → SELLING PRICE CALCULATION
+        BigDecimal finalSellingPrice = MoneyCalculationService.resolveSellingPriceStatic(
+                mrpPrice, sellingPrice, offerPercent
+        );
 
         // Create product
         Product p = new Product();
-        p.setName(name);
+        p.setName(cleanName);
         p.setDescription(description);
         p.setMrpPrice(mrpPrice);
         p.setOfferPercent(offerPercent);
@@ -181,13 +215,37 @@ public class ProductController {
                 .toList();
     }
 
+    @GetMapping("/paged")
+    public Page<ProductResponse> listPaged(
+            @RequestParam(defaultValue = "0") int page,
+            @RequestParam(defaultValue = "10") int size,
+            @RequestParam(required = false) Long categoryId,
+            @RequestParam(required = false) String search,
+            Authentication auth
+    ) {
+        if (auth == null || !auth.isAuthenticated()) {
+            throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Authentication required");
+        }
+
+        Shop shop = shopRepo.findByOwner_Email(auth.getName())
+                .orElseThrow(() -> new RuntimeException("Shop not found"));
+
+        int safePage = Math.max(0, page);
+        int safeSize = Math.min(Math.max(1, size), 100);
+        Pageable pageable = PageRequest.of(safePage, safeSize, Sort.by(Sort.Direction.DESC, "id"));
+        String cleanSearch = (search != null && !search.isBlank()) ? search.trim() : null;
+
+        return productRepo.findOwnerProductsPaged(shop.getId(), categoryId, cleanSearch, pageable)
+                .map(product -> ProductResponse.from(product, shop));
+    }
+
 
     /* ---------- UPDATE ---------- */
     @PutMapping(value = "/{id}", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
     public ResponseEntity<?> updateProduct(
             @PathVariable Long id,
             @RequestParam String name,
-            @RequestParam String description,
+            @RequestParam(required = false, defaultValue = "") String description,
             @RequestParam BigDecimal mrpPrice,
             @RequestParam(required = false) Integer offerPercent,
             @RequestParam(required = false) BigDecimal sellingPrice,
@@ -207,6 +265,7 @@ public class ProductController {
 
             Authentication auth
     ) throws IOException {
+        String cleanName = validateAndNormalizeProduct(name, mrpPrice, sellingPrice, deliveryCharge, stock);
 
         Shop shop = shopRepo.findByOwner_Email(auth.getName())
                 .orElseThrow(() -> new RuntimeException("Shop not found"));
@@ -217,9 +276,12 @@ public class ProductController {
 
 
         Product p = productRepo.findByIdAndShopId(id, shop.getId());
+        if (p == null) {
+            throw new RuntimeException("Product not found");
+        }
 
         // ---- normal updates ----
-        p.setName(name);
+        p.setName(cleanName);
         p.setDescription(description);
         p.setMrpPrice(mrpPrice);
         p.setOfferPercent(offerPercent);
@@ -255,20 +317,19 @@ public class ProductController {
         }
 
         // selling price
-        BigDecimal finalSellingPrice =
-                offerPercent != null
-                        ? mrpPrice.subtract(
-                        mrpPrice.multiply(BigDecimal.valueOf(offerPercent))
-                                .divide(BigDecimal.valueOf(100)))
-                        : sellingPrice != null ? sellingPrice : mrpPrice;
+        BigDecimal finalSellingPrice = MoneyCalculationService.resolveSellingPriceStatic(
+                mrpPrice, sellingPrice, offerPercent
+        );
 
         p.setSellingPrice(finalSellingPrice);
 
         Category category = categoryRepo.findById(categoryId)
                 .orElseThrow(() -> new RuntimeException("Category not found"));
-        // a product can only use a category of its own shop
         if (category.getShop() == null || !category.getShop().getId().equals(shop.getId())) {
-            throw new RuntimeException("Category not found");
+            throw new org.springframework.web.server.ResponseStatusException(
+                    org.springframework.http.HttpStatus.FORBIDDEN,
+                    "Category does not belong to your shop"
+            );
         }
         p.setCategory(category);
 
@@ -343,6 +404,12 @@ public class ProductController {
     ) {
         Shop shop = shopRepo.findByOwner_Email(auth.getName()).orElseThrow();
         Product p = productRepo.findByIdAndShopId(id, shop.getId());
+        if (p == null) {
+            throw new org.springframework.web.server.ResponseStatusException(
+                    org.springframework.http.HttpStatus.NOT_FOUND,
+                    "Product not found"
+            );
+        }
         p.setActive(active);
         productRepo.save(p);
         return ResponseEntity.ok(Map.of("message","Product status updated"));

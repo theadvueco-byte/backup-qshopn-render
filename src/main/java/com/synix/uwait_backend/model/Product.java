@@ -11,7 +11,13 @@ import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
 @Entity
-@Table(name = "products")
+@Table(
+        name = "products",
+        indexes = {
+                @Index(name = "idx_product_shop_active", columnList = "shop_id, active"),
+                @Index(name = "idx_product_category_active", columnList = "category_id, active")
+        }
+)
 @Getter
 @Setter
 @NoArgsConstructor

@@ -24,5 +24,11 @@ public interface ProductReviewRepository
 
     // Reviews for product
     List<ProductReview> findByProductId(Long productId);
+
+    boolean existsByProductIdAndCustomerNameIgnoreCaseAndCommentIgnoreCase(
+            Long productId,
+            String customerName,
+            String comment
+    );
 }
 

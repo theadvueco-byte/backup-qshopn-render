@@ -1,18 +1,17 @@
 package com.synix.uwait_backend.service;
 
+import com.synix.uwait_backend.config.DateTimeProvider;
 import com.synix.uwait_backend.dto.SupportTicketRequest;
 import com.synix.uwait_backend.dto.TicketResponseRequest;
 import com.synix.uwait_backend.model.*;
 import com.synix.uwait_backend.model.supports.*;
 import com.synix.uwait_backend.repository.*;
 import com.synix.uwait_backend.service.emailsend.EmailService;
-import jakarta.transaction.Transactional;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.io.IOException;
-import java.time.LocalDate;
-import java.time.LocalDateTime;
 import java.util.List;
 
 @Service
@@ -24,10 +23,10 @@ public class SupportTicketServiceImpl implements SupportTicketService {
     private final OrderRepository orderRepo;
     private final ShopRepository shopRepo;
     private final EmailService emailService;
-    private final ProductRepository productRepo;
-    private final StockHistoryRepository stockHistoryRepo;
     private final AdminNotificationService adminNotificationService;
-    private final AdminRepository adminRepo;
+    private final StockManagementService stockManagementService;
+    private final ShopAuthorizationService shopAuthorizationService;
+    private final DateTimeProvider dateTimeProvider;
 
     //smtp email service
     private final EmailNotificationService emailNotificationService;
@@ -77,7 +76,7 @@ public class SupportTicketServiceImpl implements SupportTicketService {
                 .type(req.getType())
                 .message(req.getMessage())
                 .status(TicketStatus.OPEN)
-                .createdAt(LocalDateTime.now())
+                .createdAt(dateTimeProvider.now())
                 .build();
 
         ticketRepo.save(ticket);
@@ -107,16 +106,11 @@ public class SupportTicketServiceImpl implements SupportTicketService {
 //                    req.getMessage(),
 //                    null
 //            );
-            List<Admin> admins = adminRepo.findAll();
-
-            for (Admin admin : admins) {
-                adminNotificationService.createNotification(
-                        admin,
-                        "New Customer Request for " + shop.getShopName(),
-                        "Customer '" + req.getName() + "' raised a new request for shop '" + shop.getShopName() + "'.",
-                        NotificationSourceType.SHOP_OWNER
-                );
-            }
+            adminNotificationService.notifyAllAdmins(
+                    "New Customer Request for " + shop.getShopName(),
+                    "Customer '" + req.getName() + "' raised a new request for shop '" + shop.getShopName() + "'.",
+                    NotificationSourceType.SHOP_OWNER
+            );
 
         }
 
@@ -145,16 +139,11 @@ public class SupportTicketServiceImpl implements SupportTicketService {
                     "New Support Ticket",
                     emailMessage
             );
-            List<Admin> admins = adminRepo.findAll();
-
-            for (Admin admin : admins) {
-                adminNotificationService.createNotification(
-                        admin,
-                        "Ticket To Admin - Customer Request for " + (shop != null ? shop.getShopName() : "General"),
-                        "Customer '" + req.getName() + "' raised a new request " + (shop != null ? "for shop '" + shop.getShopName() + "'" : "to platform admin") + ".",
-                        NotificationSourceType.SHOP_OWNER
-                );
-            }
+            adminNotificationService.notifyAllAdmins(
+                    "Ticket To Admin - Customer Request for " + (shop != null ? shop.getShopName() : "General"),
+                    "Customer '" + req.getName() + "' raised a new request " + (shop != null ? "for shop '" + shop.getShopName() + "'" : "to platform admin") + ".",
+                    NotificationSourceType.SHOP_OWNER
+            );
 
         }
 
@@ -175,8 +164,7 @@ public class SupportTicketServiceImpl implements SupportTicketService {
     @Override
     public SupportTicket raiseOwnerTicket(String ownerEmail, OwnerSupportTicketRequest req) throws IOException {
 
-        Shop shop = shopRepo.findByOwner_Email(ownerEmail)
-                .orElseThrow(() -> new RuntimeException("Shop not found"));
+        Shop shop = shopAuthorizationService.requireOwnedShop(ownerEmail);
 
         SupportTicket ticket = SupportTicket.builder()
                 .raisedBy(TicketRaisedBy.OWNER)
@@ -187,7 +175,7 @@ public class SupportTicketServiceImpl implements SupportTicketService {
                 .type(req.getIssueType())
                 .message(req.getMessage())
                 .status(TicketStatus.OPEN)
-                .createdAt(LocalDateTime.now())
+                .createdAt(dateTimeProvider.now())
                 .build();
 
         ticketRepo.save(ticket);
@@ -218,20 +206,15 @@ public class SupportTicketServiceImpl implements SupportTicketService {
 //                req.getMessage(),
 //                null
 //        );
-        List<Admin> admins = adminRepo.findAll();
-
-        for (Admin admin : admins) {
-            adminNotificationService.createNotification(
-                    admin,
-                    "New Owner Support Ticket - " + req.getIssueType(),
-                    "Shop: %s\nOwner: %s\nIssue: %s".formatted(
-                            shop.getShopName(),
-                            shop.getOwnerEmail(),
-                            req.getIssueType()
-                    ),
-                    NotificationSourceType.SHOP_OWNER
-            );
-        }
+        adminNotificationService.notifyAllAdmins(
+                "New Owner Support Ticket - " + req.getIssueType(),
+                "Shop: %s\nOwner: %s\nIssue: %s".formatted(
+                        shop.getShopName(),
+                        shop.getOwnerEmail(),
+                        req.getIssueType()
+                ),
+                NotificationSourceType.SHOP_OWNER
+        );
 
         return ticket;
     }
@@ -275,7 +258,7 @@ public class SupportTicketServiceImpl implements SupportTicketService {
 
         ticket.setResponse(req.getResponse());
         ticket.setStatus(req.getStatus());
-        ticket.setRespondedAt(LocalDateTime.now());
+        ticket.setRespondedAt(dateTimeProvider.now());
 
         ticketRepo.save(ticket);
 
@@ -348,11 +331,8 @@ public class SupportTicketServiceImpl implements SupportTicketService {
                 throw new RuntimeException("Refund allowed only for paid/completed orders");
             }
 
-            // 1️⃣ Restore stock
-            restoreStock(order);
-
-            // 2️⃣ Update stock history
-            updateStockAfterRestock(order.getShop());
+            // 1️⃣ Restore stock and update stock history
+            stockManagementService.restoreOrderStock(order);
 
             // 3️⃣ Mark order as refunded
             order.setStatus(OrderStatus.REFUNDED);
@@ -369,7 +349,7 @@ public class SupportTicketServiceImpl implements SupportTicketService {
 
         // 4️⃣ Save ticket response
         ticket.setResponse(responseMessage);
-        ticket.setRespondedAt(LocalDateTime.now());
+        ticket.setRespondedAt(dateTimeProvider.now());
         ticketRepo.save(ticket);
 
         // 5️⃣ Notify customer
@@ -404,40 +384,6 @@ public class SupportTicketServiceImpl implements SupportTicketService {
                 "Refund Request " + (approve ? "Approved" : "Rejected") + " - #" + order.getId(),
                 emailMessage
         );
-    }
-
-    private void restoreStock(Order order) {
-
-        for (OrderItem item : order.getItems()) {
-
-            Product product = productRepo.findById(
-                    item.getProduct().getId()
-            ).orElseThrow(() ->
-                    new RuntimeException("Product not found during stock restore"));
-
-            product.setStock(product.getStock() + item.getQuantity());
-            productRepo.save(product);
-        }
-    }
-
-    @Transactional
-    public void updateStockAfterRestock(Shop shop) {
-
-        LocalDate today = LocalDate.now();
-
-        Long totalStock = productRepo.findTotalStock(shop);
-
-        StockHistory history = stockHistoryRepo
-                .findByShopAndDate(shop, today)
-                .orElseGet(() -> {
-                    StockHistory h = new StockHistory();
-                    h.setShop(shop);
-                    h.setDate(today);
-                    return h;
-                });
-
-        history.setStock(totalStock);
-        stockHistoryRepo.save(history);
     }
 
 }

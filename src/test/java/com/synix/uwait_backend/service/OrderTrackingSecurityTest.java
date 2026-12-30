@@ -169,7 +169,9 @@ class OrderTrackingSecurityTest {
     // ----- the status is closed without the code check (TRK-REG-003, TRK-REG-004) -----
 
     private PublicOrderController controller(OrderService orderService) {
-        return new PublicOrderController(orderService, mock(ShopRepository.class), mock(CategoryRepository.class), access);
+        OrderRepository inShop = mock(OrderRepository.class);
+        when(inShop.findById(any())).thenReturn(Optional.of(order));
+        return new PublicOrderController(orderService, mock(ShopRepository.class), mock(CategoryRepository.class), inShop, access);
     }
 
     @Test
@@ -177,7 +179,7 @@ class OrderTrackingSecurityTest {
         OrderService orderService = mock(OrderService.class);
         when(orderService.resolveOrderId("42")).thenReturn(42L);
         PublicOrderController c = controller(orderService);
-        RuntimeException e = assertThrows(RuntimeException.class, () -> c.getOrderStatus("42", "alice@example.com", null, new MockHttpServletRequest()));
+        RuntimeException e = assertThrows(RuntimeException.class, () -> c.getOrderStatus("ABC123", "42", "alice@example.com", null, new MockHttpServletRequest()));
         assertTrue(e.getMessage().startsWith("Please verify with the OTP"));
         verify(orderService, never()).getPublicOrderStatus(any(), any());
     }
@@ -190,9 +192,9 @@ class OrderTrackingSecurityTest {
         when(orderService.getPublicOrderStatus(42L, "alice@example.com")).thenReturn(Map.of("orderId", 42L));
         PublicOrderController c = controller(orderService);
         String token = access.grant(42L, "alice@example.com");
-        assertEquals(200, c.getOrderStatus("42", "alice@example.com", token, new MockHttpServletRequest()).getStatusCode().value());
-        assertThrows(RuntimeException.class, () -> c.getOrderStatus("43", "alice@example.com", token, new MockHttpServletRequest()));
-        assertThrows(RuntimeException.class, () -> c.getOrderStatus("42", "bob@example.com", token, new MockHttpServletRequest()));
+        assertEquals(200, c.getOrderStatus("ABC123", "42", "alice@example.com", token, new MockHttpServletRequest()).getStatusCode().value());
+        assertThrows(RuntimeException.class, () -> c.getOrderStatus("ABC123", "43", "alice@example.com", token, new MockHttpServletRequest()));
+        assertThrows(RuntimeException.class, () -> c.getOrderStatus("ABC123", "42", "bob@example.com", token, new MockHttpServletRequest()));
     }
 
     @Test
@@ -202,11 +204,11 @@ class OrderTrackingSecurityTest {
         CancelOrderRequest req = new CancelOrderRequest();
         req.setEmail("alice@example.com");
         req.setReason("Changed my mind");
-        assertThrows(RuntimeException.class, () -> c.cancelOrder(42L, req, null, new MockHttpServletRequest()));
-        assertThrows(RuntimeException.class, () -> c.requestReturn(42L, req, "not-a-token", new MockHttpServletRequest()));
+        assertThrows(RuntimeException.class, () -> c.requestCancellation("ABC123", 42L, req, null, new MockHttpServletRequest()));
+        assertThrows(RuntimeException.class, () -> c.requestReturn("ABC123", 42L, req, "not-a-token", new MockHttpServletRequest()));
         verify(orderService, never()).requestCancellationByCustomer(any(), any(), any());
         String token = access.grant(42L, "alice@example.com");
-        c.cancelOrder(42L, req, token, new MockHttpServletRequest());
+        c.requestCancellation("ABC123", 42L, req, token, new MockHttpServletRequest());
         verify(orderService).requestCancellationByCustomer(42L, "alice@example.com", "Changed my mind");
     }
 
@@ -218,9 +220,9 @@ class OrderTrackingSecurityTest {
         MockHttpServletRequest http = new MockHttpServletRequest();
         http.setRemoteAddr("7.7.7.7");
         for (int i = 0; i < 20; i++) {
-            assertThrows(RuntimeException.class, () -> c.getOrderStatus("42", "x@y.com", null, http));
+            assertThrows(RuntimeException.class, () -> c.getOrderStatus("ABC123", "42", "x@y.com", null, http));
         }
-        assertThrows(TooManyRequestsException.class, () -> c.getOrderStatus("42", "x@y.com", null, http));
+        assertThrows(TooManyRequestsException.class, () -> c.getOrderStatus("ABC123", "42", "x@y.com", null, http));
     }
 
     @Test

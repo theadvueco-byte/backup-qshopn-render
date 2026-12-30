@@ -41,6 +41,7 @@ class SupportTicketRulesTest {
     @Mock private AdminNotificationService adminNotificationService;
     @Mock private AdminRepository adminRepo;
     @Mock private EmailNotificationService emailNotificationService;
+    @Mock private com.synix.uwait_backend.config.DateTimeProvider dateTimeProvider;
     @InjectMocks private SupportTicketServiceImpl service;
 
     private static final Validator VALIDATOR = Validation.buildDefaultValidatorFactory().getValidator();

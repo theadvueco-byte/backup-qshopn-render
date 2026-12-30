@@ -66,8 +66,8 @@ class OwnerOrderOwnershipTest {
     }
 
     private void assertRefused(Runnable action) {
-        RuntimeException e = assertThrows(RuntimeException.class, action::run);
-        assertEquals("Order not found", e.getMessage());
+        ResponseStatusException e = assertThrows(ResponseStatusException.class, action::run);
+        assertEquals(403, e.getStatusCode().value());
         verifyNoInteractions(orderService);
     }
 
@@ -92,17 +92,17 @@ class OwnerOrderOwnershipTest {
 
     @Test
     void anotherShopsOwnerCannotCompleteTheOrder() {
-        RuntimeException e = assertThrows(RuntimeException.class, () -> controller.complete(10L, shop2Owner));
-        assertEquals("Order not found", e.getMessage());
+        ResponseStatusException e = assertThrows(ResponseStatusException.class, () -> controller.complete(10L, shop2Owner));
+        assertEquals(403, e.getStatusCode().value());
         verify(orderRepo, never()).save(any());
     }
 
     @Test
-    void anUnknownOrderLooksTheSameAsAnotherShopsOrder() {
-        RuntimeException e = assertThrows(RuntimeException.class, () -> {
+    void anUnknownOrderIsNotFound() {
+        ResponseStatusException e = assertThrows(ResponseStatusException.class, () -> {
             try { controller.cancelOrder(99L, Map.of(), shop1Owner); } catch (java.io.IOException io) { throw new RuntimeException(io); }
         });
-        assertEquals("Order not found", e.getMessage());
+        assertEquals(404, e.getStatusCode().value());
     }
 
     @Test

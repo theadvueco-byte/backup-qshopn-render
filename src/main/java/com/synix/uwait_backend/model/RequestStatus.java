@@ -4,6 +4,7 @@ public enum RequestStatus {
     PENDING,
     PAID,
     FAILED,
+    EXPIRED,
     SUCCESS,
     APPROVED,
     REJECTED,

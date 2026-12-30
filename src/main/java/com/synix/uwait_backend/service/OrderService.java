@@ -46,6 +46,8 @@ public interface OrderService {
 
     void cancelOrderByOwner(Long orderId, String reason) throws IOException;
 
+    void cancelOrderByCustomer(Long orderId, String email, String reason) throws IOException;
+
     /** The customer asks the shop to cancel; nothing changes until the owner approves. */
     void requestCancellationByCustomer(Long orderId, String email, String reason);
 

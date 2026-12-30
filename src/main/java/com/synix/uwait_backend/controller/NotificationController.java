@@ -42,15 +42,19 @@ public class NotificationController {
 
     // Mark as read
     @PatchMapping("/{id}/read")
-    public ResponseEntity<?> markAsRead(@PathVariable Long id) {
-        notificationService.markAsRead(id);
+    public ResponseEntity<?> markAsRead(@PathVariable Long id, Authentication auth) {
+        Shop shop = shopRepo.findByOwner_Email(auth.getName())
+                .orElseThrow(() -> new RuntimeException("Shop not found"));
+        notificationService.markAsReadForShop(id, shop);
         return ResponseEntity.ok(Map.of("message", "Notification marked as read"));
     }
 
     // Delete
     @DeleteMapping("/{id}")
-    public ResponseEntity<?> deleteNotification(@PathVariable Long id) {
-        notificationService.deleteNotification(id);
+    public ResponseEntity<?> deleteNotification(@PathVariable Long id, Authentication auth) {
+        Shop shop = shopRepo.findByOwner_Email(auth.getName())
+                .orElseThrow(() -> new RuntimeException("Shop not found"));
+        notificationService.deleteNotificationForShop(id, shop);
         return ResponseEntity.ok(Map.of("message", "Notification deleted"));
     }
 }

@@ -57,6 +57,12 @@ public class AdminPromoController {
         return ResponseEntity.ok(promoCodeService.toggleAdminPromo(id, auth.getName()));
     }
 
+    @DeleteMapping("/{id}")
+    public ResponseEntity<?> delete(@PathVariable Long id) {
+        promoCodeService.deleteAdminPromo(id);
+        return ResponseEntity.ok(java.util.Map.of("message", "Code deleted permanently"));
+    }
+
     @GetMapping("/history")
     public ResponseEntity<List<PromoCodeHistoryResponse>> history(
             @RequestParam(required = false) Long promoId

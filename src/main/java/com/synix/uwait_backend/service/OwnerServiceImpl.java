@@ -21,6 +21,7 @@ import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.time.ZoneId;
 import java.util.*;
 import java.util.stream.Collectors;
 
@@ -33,6 +34,7 @@ public class OwnerServiceImpl implements OwnerService {
     private final ProductRepository productRepo;
     private final OrderItemRepository orderItemRepo;
     private final SubscriptionRepository subscriptionRepo;
+    private final ZoneId appZoneId;
     private final CategoryRepository categoryRepo;
     private final UserRepository userRepository;
     private final EmailService emailService;
@@ -97,24 +99,37 @@ public class OwnerServiceImpl implements OwnerService {
         Shop shop = shopRepo.findByOwner_Email(ownerEmail)
                 .orElseThrow();
 
+        LocalDate today = LocalDate.now(appZoneId);
+        LocalDateTime now = LocalDateTime.now(appZoneId);
+        LocalDateTime monthStart = today.withDayOfMonth(1).atStartOfDay();
+
         BigDecimal total =
                 orderRepo.sumCompletedOrdersAmount(shop);
+        if (total == null) {
+            total = BigDecimal.ZERO;
+        }
 
         BigDecimal monthly =
-                orderRepo.sumCompletedOrdersAmountByMonth(
-                        shop,
-                        LocalDate.now().getMonthValue()
-                );
+                orderRepo.sumSalesBetween(shop, monthStart, now);
+        if (monthly == null) {
+            monthly = BigDecimal.ZERO;
+        }
 
         BigDecimal pending =
                 orderRepo.sumPendingPayments(shop);
+        if (pending == null) {
+            pending = BigDecimal.ZERO;
+        }
 
         long totalOrders =
                 orderRepo.countByShop(shop);
 
+        long completedOrders =
+                orderRepo.countByShopAndStatus(shop, OrderStatus.COMPLETED);
+
         BigDecimal avg =
-                totalOrders > 0
-                        ? total.divide(BigDecimal.valueOf(totalOrders), 2, RoundingMode.HALF_UP)
+                completedOrders > 0
+                        ? total.divide(BigDecimal.valueOf(completedOrders), 2, RoundingMode.HALF_UP)
                         : BigDecimal.ZERO;
 
         return new EarningsKpiResponse(
@@ -150,7 +165,7 @@ public class OwnerServiceImpl implements OwnerService {
             default -> throw new RuntimeException("Invalid dateRange");
         }
 
-        LocalDateTime end = LocalDateTime.now();
+        LocalDateTime end = LocalDateTime.now(appZoneId);
         LocalDateTime start;
 
         switch (dateRange.toLowerCase()) {
@@ -312,26 +327,28 @@ public List<TopProductResponse> getTopProducts(String ownerEmail) {
     for (OrderItem item : items) {
 
         Long productId = item.getProduct().getId();
-        BigDecimal price = item.getProduct().getSellingPrice();
-        if (price == null) continue;
+        BigDecimal unitPrice = item.getUnitPrice() != null
+                ? item.getUnitPrice()
+                : item.getProduct().getSellingPrice();
+        if (unitPrice == null) continue;
 
         String name = item.getProduct().getName();
         long qty = item.getQuantity();
+        BigDecimal lineRevenue = item.getTotalPrice() != null
+                ? item.getTotalPrice()
+                : unitPrice.multiply(BigDecimal.valueOf(qty));
 
         statsMap.compute(productId, (k, v) -> {
             if (v == null) {
                 return new ProductStats(
                         name,
-                        price,
+                        unitPrice,
                         qty,
-                        price.multiply(BigDecimal.valueOf(qty))
+                        lineRevenue
                 );
             }
             v.quantitySold += qty;
-            v.revenue =
-                    v.revenue.add(
-                            price.multiply(BigDecimal.valueOf(qty))
-                    );
+            v.revenue = v.revenue.add(lineRevenue);
             return v;
         });
     }
@@ -452,7 +469,7 @@ public List<TopProductResponse> getTopProducts(String ownerEmail) {
             throw new UpgradeRequiredException("Upgrade required for yearly order chart");
         }
 
-        LocalDateTime end = LocalDateTime.now();
+        LocalDateTime end = LocalDateTime.now(appZoneId);
         LocalDateTime start = end.minusDays(days);
 
         List<Object[]> rows =
@@ -487,8 +504,8 @@ public List<TopProductResponse> getTopProducts(String ownerEmail) {
         Shop shop = shopRepo.findByOwner_Email(ownerEmail)
                 .orElseThrow(() -> new RuntimeException("Shop not found"));
 
-        LocalDate today = LocalDate.now();
-        LocalDateTime now = LocalDateTime.now();
+        LocalDate today = LocalDate.now(appZoneId);
+        LocalDateTime now = LocalDateTime.now(appZoneId);
 
         LocalDateTime todayStart = today.atStartOfDay();
         LocalDateTime yesterdayStart = today.minusDays(1).atStartOfDay();
@@ -527,7 +544,7 @@ public List<TopProductResponse> getTopProducts(String ownerEmail) {
         Shop shop = shopRepo.findByOwner_Email(ownerEmail)
                 .orElseThrow(() -> new RuntimeException("Shop not found"));
 
-        LocalDate today = LocalDate.now();
+        LocalDate today = LocalDate.now(appZoneId);
         LocalDateTime todayStart = today.atStartOfDay();
         LocalDateTime todayEnd = today.atTime(23, 59, 59);
 
@@ -572,7 +589,10 @@ public List<TopProductResponse> getTopProducts(String ownerEmail) {
         Subscription sub = subscriptionRepo.findByShop(shop)
                 .orElseThrow(() -> new RuntimeException("Subscription not found"));
 
-        Long usedOrders = orderRepo.countCurrentMonthOrders(shop.getId());
+        LocalDate today = LocalDate.now(appZoneId);
+        LocalDateTime thisMonthStart = today.withDayOfMonth(1).atStartOfDay();
+        LocalDateTime thisMonthEnd = today.atTime(23, 59, 59);
+        Long usedOrders = orderRepo.countCompletedBetween(shop, thisMonthStart, thisMonthEnd);
         Long usedProducts = productRepo.countByShopIdAndActiveTrue(shop.getId());
         Long usedCategories = categoryRepo.countByShop(shop);
 
@@ -617,7 +637,7 @@ public List<TopProductResponse> getTopProducts(String ownerEmail) {
         EmailOtp emailOtp = new EmailOtp();
         emailOtp.setOtp(otp);
         emailOtp.setPurpose("DELETE");
-        emailOtp.setExpiryTime(LocalDateTime.now().plusMinutes(10));
+        emailOtp.setExpiryTime(LocalDateTime.now(java.time.ZoneId.of("Asia/Kolkata")).plusMinutes(10));
         emailOtp.setVerified(false);
         emailOtp.setAttempts(0);
         emailOtp.setUser(user);
@@ -670,7 +690,7 @@ public List<TopProductResponse> getTopProducts(String ownerEmail) {
             if (otp.isVerified())
                 throw new RuntimeException("OTP already used");
 
-            if (otp.getExpiryTime().isBefore(LocalDateTime.now()))
+            if (otp.getExpiryTime().isBefore(LocalDateTime.now(java.time.ZoneId.of("Asia/Kolkata"))))
                 throw new RuntimeException("OTP expired. Please request a new code");
 
             if (!otp.getOtp().equals(req.getOtp())) {
@@ -704,7 +724,7 @@ public List<TopProductResponse> getTopProducts(String ownerEmail) {
         Shop shop = shopRepo.findByOwner_Email(ownerEmail)
                 .orElseThrow(() -> new RuntimeException("Shop not found"));
 
-        LocalDate end = LocalDate.now();
+        LocalDate end = LocalDate.now(java.time.ZoneId.of("Asia/Kolkata"));
         LocalDate start = switch (range) {
             case "month" -> end.minusMonths(1);
             case "day" -> end.minusDays(1);
@@ -757,7 +777,7 @@ public List<TopProductResponse> getTopProducts(String ownerEmail) {
             featureGuard.checkFeature(shop, SubscriptionFeature.SALES_STOCK_GRAPH_WEEK);
         }
 
-        LocalDate end = LocalDate.now();
+        LocalDate end = LocalDate.now(appZoneId);
         LocalDate start = switch (range) {
             case "month" -> end.minusMonths(1);
             case "day" -> end.minusDays(1);
@@ -783,13 +803,20 @@ public List<TopProductResponse> getTopProducts(String ownerEmail) {
                                 r -> ((Number) r[1]).longValue()
                         ));
 
-        // ✅ MERGE DATE-WISE
+        long currentActiveStock = Optional.ofNullable(productRepo.findTotalStock(shop)).orElse(0L);
+        Long lastKnownStock = null;
+
+        // ✅ MERGE DATE-WISE (carry forward latest snapshot or fall back to current active stock)
         List<SalesStockResponse> result = new ArrayList<>();
 
         for (LocalDate date = start; !date.isAfter(end); date = date.plusDays(1)) {
+            if (stockMap.containsKey(date)) {
+                lastKnownStock = stockMap.get(date);
+            }
+            long dayStock = lastKnownStock != null ? lastKnownStock : currentActiveStock;
             result.add(new SalesStockResponse(
                     date,
-                    stockMap.getOrDefault(date, 0L),
+                    dayStock,
                     salesMap.getOrDefault(date, 0L)
             ));
         }

@@ -26,6 +26,10 @@ public interface PromoCodeService {
 
     PromoCodeResponse toggleOwnerPromo(Shop shop, Long id, String ownerEmail);
 
+    void deleteAdminPromo(Long id);
+
+    void deleteOwnerPromo(Shop shop, Long id);
+
     List<PromoCodeResponse> listAdminPromos(PromoKind kind);
 
     List<PromoCodeResponse> listOwnerPromos(Shop shop, PromoKind kind);
@@ -58,6 +62,8 @@ public interface PromoCodeService {
             String ownerEmail,
             Long subscriptionId
     );
+
+    void reverseShopOrderPromos(Shop shop, Long orderId, String orderNumber, String actorEmail);
 
     record PromoRedemptionResult(PromoCode promoCode, BigDecimal appliedAmount, Long historyId) {}
 }

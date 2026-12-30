@@ -75,12 +75,11 @@ public class AdminServiceImpl implements AdminService{
 
     @Override
     public void sendNotificationToAllShops(String title, String message) {
-        List<Shop> shops = shopRepo.findAll();
-
-        for (Shop shop : shops) {
-            // Use the factory method instead of builder
-            Notification notification = Notification.create(shop, title, message, "ADMIN");
-            notificationRepo.save(notification);
+        List<Notification> batch = shopRepo.findAll().stream()
+                .map(shop -> Notification.create(shop, title, message, "ADMIN"))
+                .toList();
+        if (!batch.isEmpty()) {
+            notificationRepo.saveAll(batch);
         }
     }
 

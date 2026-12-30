@@ -167,6 +167,7 @@ public class PromoCodeServiceImpl implements PromoCodeService {
         if (request.getExpiresAt() != null) {
             promo.setExpiresAt(request.getExpiresAt());
         }
+        validateDatesAndLimits(promo.getStartsAt(), promo.getExpiresAt(), promo.getUsageLimit(), promo.getPerCustomerLimit());
         if (promo.getKind() == PromoKind.COUPON && request.getDiscountValue() != null) {
             if (request.getDiscountValue().compareTo(BigDecimal.ZERO) <= 0) {
                 throw new IllegalArgumentException("Discount value must be greater than 0");
@@ -225,6 +226,28 @@ public class PromoCodeServiceImpl implements PromoCodeService {
                         && p.getShop().getId().equals(shop.getId()))
                 .orElseThrow(() -> new IllegalArgumentException("Shop promo not found"));
         return toggleInternal(promo, "OWNER", ownerEmail);
+    }
+
+    @Override
+    @Transactional
+    public void deleteAdminPromo(Long id) {
+        PromoCode promo = promoRepo.findById(id)
+                .filter(p -> p.getScope() == PromoScope.ADMIN_PLATFORM)
+                .orElseThrow(() -> new IllegalArgumentException("Admin promo not found"));
+        historyRepo.deleteByPromoCode(promo);
+        promoRepo.delete(promo);
+    }
+
+    @Override
+    @Transactional
+    public void deleteOwnerPromo(Shop shop, Long id) {
+        PromoCode promo = promoRepo.findById(id)
+                .filter(p -> p.getScope() == PromoScope.SHOP_STOREFRONT
+                        && p.getShop() != null
+                        && p.getShop().getId().equals(shop.getId()))
+                .orElseThrow(() -> new IllegalArgumentException("Shop promo not found"));
+        historyRepo.deleteByPromoCode(promo);
+        promoRepo.delete(promo);
     }
 
     private PromoCodeResponse toggleInternal(PromoCode promo, String actorRole, String actorEmail) {
@@ -332,6 +355,7 @@ public class PromoCodeServiceImpl implements PromoCodeService {
                 .discountAmount(discount)
                 .remainingBalance(promo.getRemainingBalance())
                 .finalPayable(safeSubTotal.subtract(discount).max(BigDecimal.ZERO))
+                .minOrderAmount(promo.getMinOrderAmount())
                 .message(promo.getKind() == PromoKind.GIFT_CARD
                         ? "Gift card applied (-₹" + discount + ")"
                         : "Promo code applied (-₹" + discount + ")")
@@ -534,7 +558,80 @@ public class PromoCodeServiceImpl implements PromoCodeService {
         return request.getDiscountType() != null ? request.getDiscountType() : PromoDiscountType.PERCENTAGE;
     }
 
+    @Override
+    @Transactional
+    public void reverseShopOrderPromos(Shop shop, Long orderId, String orderNumber, String actorEmail) {
+        if (orderId == null) return;
+        List<PromoCodeHistory> redeemedList = historyRepo.findByOrderIdAndAction(orderId, PromoHistoryAction.REDEEMED);
+        if (redeemedList.isEmpty()) return;
+
+        List<PromoCodeHistory> alreadyReversed = historyRepo.findByOrderIdAndAction(orderId, PromoHistoryAction.REVERSED);
+        java.util.Set<Long> reversedPromoIds = alreadyReversed.stream()
+                .map(h -> h.getPromoCode().getId())
+                .collect(java.util.stream.Collectors.toSet());
+
+        for (PromoCodeHistory hist : redeemedList) {
+            PromoCode promo = hist.getPromoCode();
+            if (promo == null || reversedPromoIds.contains(promo.getId())) {
+                continue;
+            }
+            if (promo.getUsedCount() != null && promo.getUsedCount() > 0) {
+                promo.setUsedCount(promo.getUsedCount() - 1);
+            }
+            if (promo.getKind() == PromoKind.GIFT_CARD && hist.getAmountApplied() != null) {
+                BigDecimal currentBal = promo.getRemainingBalance() != null ? promo.getRemainingBalance() : BigDecimal.ZERO;
+                BigDecimal restored = currentBal.add(hist.getAmountApplied());
+                if (promo.getInitialBalance() != null) {
+                    restored = restored.min(promo.getInitialBalance());
+                }
+                promo.setRemainingBalance(restored);
+                if (restored.compareTo(BigDecimal.ZERO) > 0) {
+                    promo.setActive(true);
+                }
+            }
+            PromoCode saved = promoRepo.save(promo);
+            logHistory(
+                    saved,
+                    PromoHistoryAction.REVERSED,
+                    "SYSTEM",
+                    actorEmail,
+                    orderId,
+                    orderNumber,
+                    null,
+                    hist.getAmountApplied(),
+                    saved.getRemainingBalance(),
+                    "Reversed on order cancellation/refund"
+            );
+        }
+    }
+
+    private void validateDatesAndLimits(
+            LocalDateTime startsAt,
+            LocalDateTime expiresAt,
+            Integer usageLimit,
+            Integer perCustomerLimit
+    ) {
+        if (startsAt != null && expiresAt != null && !expiresAt.isAfter(startsAt)) {
+            throw new IllegalArgumentException("End date must be after start date");
+        }
+        if (expiresAt != null && expiresAt.isBefore(LocalDateTime.now())) {
+            throw new IllegalArgumentException("End date cannot be in the past");
+        }
+        if (usageLimit != null && usageLimit <= 0) {
+            throw new IllegalArgumentException("Usage limit must be at least 1");
+        }
+        if (perCustomerLimit != null && perCustomerLimit <= 0) {
+            throw new IllegalArgumentException("Per-customer limit must be at least 1");
+        }
+    }
+
     private void validatePromoValues(PromoKind kind, PromoDiscountType discountType, PromoCodeRequest request) {
+        validateDatesAndLimits(
+                request.getStartsAt(),
+                request.getExpiresAt(),
+                request.getUsageLimit(),
+                request.getPerCustomerLimit()
+        );
         if (kind == PromoKind.GIFT_CARD) {
             if (request.getInitialBalance() == null || request.getInitialBalance().compareTo(BigDecimal.ZERO) <= 0) {
                 throw new IllegalArgumentException("Gift card balance must be greater than 0");
@@ -552,7 +649,11 @@ public class PromoCodeServiceImpl implements PromoCodeService {
 
     private String normalizeOrGenerateCode(String rawCode, PromoKind kind) {
         if (rawCode != null && !rawCode.isBlank()) {
-            return rawCode.trim().toUpperCase().replaceAll("\\s+", "");
+            String trimmed = rawCode.trim().toUpperCase();
+            if (!trimmed.matches("^[A-Z0-9_-]{3,32}$")) {
+                throw new IllegalArgumentException("Code must be 3-32 characters using only letters, numbers, hyphens, or underscores");
+            }
+            return trimmed;
         }
         if (kind == PromoKind.GIFT_CARD) {
             return "GIFT-" + randomChars(4) + "-" + randomChars(4);

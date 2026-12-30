@@ -16,4 +16,6 @@ public interface NotificationRepository extends JpaRepository<Notification, Long
     List<Notification> findActiveByShop(@Param("shop") Shop shop);
 
     long deleteByCreatedAtBefore(LocalDateTime todayStart);
+
+    boolean existsByShopAndTitleAndOrderNumber(Shop shop, String title, String orderNumber);
 }

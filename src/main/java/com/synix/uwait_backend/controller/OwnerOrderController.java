@@ -10,6 +10,10 @@ import com.synix.uwait_backend.service.BillingService;
 import com.synix.uwait_backend.service.OrderService;
 import jakarta.transaction.Transactional;
 import lombok.RequiredArgsConstructor;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Sort;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.Authentication;
@@ -18,6 +22,8 @@ import org.springframework.web.server.ResponseStatusException;
 
 import java.io.IOException;
 import java.time.LocalDate;
+import java.time.LocalDateTime;
+import java.time.ZoneId;
 import java.util.List;
 import java.util.Map;
 
@@ -36,24 +42,22 @@ public class OwnerOrderController {
 
     private final AdminNotificationService adminNotificationService;
     private final AdminRepository adminRepo;
+    private final ZoneId appZoneId;
 
-
-    /**
-     * Every change to an order must be made by the owner of the shop the order belongs to.
-     * Another shop's order looks exactly like an order that does not exist.
-     */
-    private void requireOwnOrder(Long orderId, Authentication auth) {
+    private Order requireOwnerOrder(Long orderId, Authentication auth) {
         if (auth == null || !auth.isAuthenticated()) {
             throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Authentication required");
         }
         Shop shop = shopRepo.findByOwner_Email(auth.getName())
-                .orElseThrow(() -> new RuntimeException("Order not found"));
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Shop not found"));
         Order order = orderRepo.findById(orderId)
-                .orElseThrow(() -> new RuntimeException("Order not found"));
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Order not found"));
         if (order.getShop() == null || !order.getShop().getId().equals(shop.getId())) {
-            throw new RuntimeException("Order not found");
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Unauthorized access to another shop's order");
         }
+        return order;
     }
+
 
     @GetMapping
     public List<OwnerOrderSummaryResponse> list(Authentication auth) {
@@ -65,6 +69,29 @@ public class OwnerOrderController {
                 .orElseThrow(() -> new RuntimeException("Shop not found"));
 
         return orderRepo.findOwnerOrders(shop.getId());
+    }
+
+    @GetMapping("/paged")
+    public Page<OwnerOrderSummaryResponse> listPaged(
+            @RequestParam(defaultValue = "0") int page,
+            @RequestParam(defaultValue = "10") int size,
+            @RequestParam(required = false) OrderStatus status,
+            @RequestParam(required = false) String search,
+            Authentication auth
+    ) {
+        if (auth == null || !auth.isAuthenticated()) {
+            throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Authentication required");
+        }
+
+        Shop shop = shopRepo.findByOwner_Email(auth.getName())
+                .orElseThrow(() -> new RuntimeException("Shop not found"));
+
+        int safePage = Math.max(0, page);
+        int safeSize = Math.min(Math.max(1, size), 100);
+        Pageable pageable = PageRequest.of(safePage, safeSize, Sort.by(Sort.Direction.DESC, "createdAt"));
+        String cleanSearch = (search != null && !search.isBlank()) ? search.trim() : null;
+
+        return orderRepo.findOwnerOrdersPaged(shop.getId(), status, cleanSearch, pageable);
     }
 
     @GetMapping("/{orderId}")
@@ -92,7 +119,7 @@ public class OwnerOrderController {
 
     @PatchMapping("/{id}/verify-payment")
     public ResponseEntity<?> verifyPayment(@PathVariable Long id, Authentication auth) throws IOException {
-        requireOwnOrder(id, auth);
+        requireOwnerOrder(id, auth);
         orderService.verifyPaymentByOwner(id);
         return ResponseEntity.ok(Map.of(
                 "message", "Payment verified and order confirmed"
@@ -105,7 +132,7 @@ public class OwnerOrderController {
             @RequestBody(required = false) Map<String, String> body,
             Authentication auth
     ) {
-        requireOwnOrder(id, auth);
+        requireOwnerOrder(id, auth);
         String reason = body != null ? body.get("reason") : null;
         orderService.rejectPaymentByOwner(id, reason);
         return ResponseEntity.ok(Map.of(
@@ -119,7 +146,7 @@ public class OwnerOrderController {
             @RequestBody(required = false) Map<String, Object> body,
             Authentication auth
     ) {
-        requireOwnOrder(id, auth);
+        requireOwnerOrder(id, auth);
         String responseMessage = body != null && body.get("responseMessage") != null
                 ? String.valueOf(body.get("responseMessage"))
                 : null;
@@ -142,7 +169,7 @@ public class OwnerOrderController {
             @RequestBody(required = false) Map<String, String> body,
             Authentication auth
     ) {
-        requireOwnOrder(id, auth);
+        requireOwnerOrder(id, auth);
         String responseMessage = body != null ? body.get("responseMessage") : null;
         orderService.rejectReturnByOwner(id, responseMessage);
         return ResponseEntity.ok(Map.of(
@@ -156,7 +183,7 @@ public class OwnerOrderController {
             @RequestBody(required = false) Map<String, String> body,
             Authentication auth
     ) {
-        requireOwnOrder(id, auth);
+        requireOwnerOrder(id, auth);
         orderService.approveCancellationByOwner(id, body != null ? body.get("responseMessage") : null);
         return ResponseEntity.ok(Map.of("message", "Cancellation approved and the order is cancelled"));
     }
@@ -167,7 +194,7 @@ public class OwnerOrderController {
             @RequestBody(required = false) Map<String, String> body,
             Authentication auth
     ) {
-        requireOwnOrder(id, auth);
+        requireOwnerOrder(id, auth);
         orderService.rejectCancellationByOwner(id, body != null ? body.get("responseMessage") : null);
         return ResponseEntity.ok(Map.of("message", "Cancellation request rejected"));
     }
@@ -178,7 +205,7 @@ public class OwnerOrderController {
             @RequestBody(required = false) Map<String, String> body,
             Authentication auth
     ) {
-        requireOwnOrder(id, auth);
+        requireOwnerOrder(id, auth);
         String refundRef = body != null ? body.get("refundRef") : null;
         String responseMessage = body != null ? body.get("responseMessage") : null;
         java.math.BigDecimal refundAmount = null;
@@ -200,34 +227,21 @@ public class OwnerOrderController {
     @Transactional
     public ResponseEntity<?> complete(@PathVariable Long id, Authentication auth) {
 
-        requireOwnOrder(id, auth);
-        Order order = orderRepo.findById(id)
-                .orElseThrow(() -> new RuntimeException("Order not found"));
+        Order order = requireOwnerOrder(id, auth);
 
         if (order.getStatus() == OrderStatus.COMPLETED) {
             return ResponseEntity.badRequest()
                     .body(Map.of("error", "Order already completed"));
         }
-
-//        // 1️⃣ Reduce stock
-//        for (OrderItem item : order.getItems()) {
-//
-//            Product product = item.getProduct();
-//
-//            if (product.getStock() < item.getQuantity()) {
-//                throw new RuntimeException(
-//                        "Insufficient stock for " + product.getName()
-//                );
-//            }
-//
-//            product.setStock(product.getStock() - item.getQuantity());
-//            productRepo.save(product);
-//        }
+        if (order.getStatus() != OrderStatus.OUT_FOR_DELIVERY) {
+            return ResponseEntity.badRequest()
+                    .body(Map.of("error", "Order must be Out for Delivery before marking completed"));
+        }
 
         // 2️⃣ Mark order completed
         order.setStatus(OrderStatus.COMPLETED);
         if (order.getCompletedAt() == null) {
-            order.setCompletedAt(java.time.LocalDateTime.now());
+            order.setCompletedAt(LocalDateTime.now(appZoneId));
         }
 
         orderRepo.save(order);
@@ -255,7 +269,7 @@ public class OwnerOrderController {
         );
     }
     private void updateStockHistory(Shop shop) {
-        LocalDate today = LocalDate.now();
+        LocalDate today = LocalDate.now(appZoneId);
 
         Long totalStock = productRepo.findTotalStock(shop);
 
@@ -279,7 +293,7 @@ public class OwnerOrderController {
             @RequestBody(required = false) Map<String, String> body,
             Authentication auth
     ) throws IOException {
-        requireOwnOrder(id, auth);
+        requireOwnerOrder(id, auth);
         String reason = body != null ? body.get("reason") : null;
         orderService.cancelOrderByOwner(id, reason);
 
@@ -290,9 +304,7 @@ public class OwnerOrderController {
 
     @PatchMapping("/{id}/out-for-delivery")
     public ResponseEntity<?> markOutForDelivery(@PathVariable Long id, Authentication auth) throws IOException {
-        requireOwnOrder(id, auth);
-        Order order = orderRepo.findById(id)
-                .orElseThrow(() -> new RuntimeException("Order not found"));
+        Order order = requireOwnerOrder(id, auth);
 
         orderService.markOutForDelivery(id);
 

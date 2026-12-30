@@ -330,20 +330,16 @@ public class ShopOnboardingServiceImpl implements ShopOnboardingService{
         user.setOnboarded(true);
         userRepository.save(user);
 
-        List<Admin> admins = adminRepo.findAll();
         String displayName =
                 shop.getPublicCode() != null && !shop.getPublicCode().isBlank()
                         ? shop.getPublicCode()
                         : shop.getShopName();
 
-        for (Admin admin : admins) {
-            adminNotificationService.createNotification(
-                    admin,
-                    "Complete the OP & UPI Verification Submitted",
-                    "Shop '" + displayName + "' submitted UPI verification proof.",
-                    NotificationSourceType.SHOP_OWNER
-            );
-        }
+        adminNotificationService.notifyAllAdmins(
+                "Complete the OP & UPI Verification Submitted",
+                "Shop '" + displayName + "' submitted UPI verification proof.",
+                NotificationSourceType.SHOP_OWNER
+        );
     }
 
     // Activate shop & generate QR code
@@ -397,16 +393,11 @@ public class ShopOnboardingServiceImpl implements ShopOnboardingService{
 //                shop.getShopName()
 //        );
 
-        List<Admin> admins = adminRepo.findAll();
-
-        for (Admin admin : admins) {
-            adminNotificationService.createNotification(
-                    admin,
-                    "A Shop Has Been Activated & Trial Subscription Created",
-                    "Shop '" + shop.getPublicCode() + "' has been activated and trial subscription created.",
-                    NotificationSourceType.SHOP_OWNER
-            );
-        }
+        adminNotificationService.notifyAllAdmins(
+                "A Shop Has Been Activated & Trial Subscription Created",
+                "Shop '" + shop.getPublicCode() + "' has been activated and trial subscription created.",
+                NotificationSourceType.SHOP_OWNER
+        );
 
         shopRepository.save(shop);
     }

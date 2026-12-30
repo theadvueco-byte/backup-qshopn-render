@@ -17,6 +17,7 @@ public class PromoValidateResponse {
     private BigDecimal discountAmount;
     private BigDecimal remainingBalance;
     private BigDecimal finalPayable;
+    private BigDecimal minOrderAmount;
     private String message;
 }
 

@@ -37,6 +37,22 @@ public interface SubscriptionService {
             String paymentId
     ) throws RazorpayException;
 
+    void activateFromWebhook(String razorpayOrderOrLinkId, String paymentId, String method);
+
+    void activateFromWebhook(String razorpayOrderOrLinkId, String paymentId, String method, Long amountPaise, String currency);
+
+    void markPaymentFailed(String razorpayOrderOrLinkId, String paymentId, String reason);
+
+    boolean verifyWebhookSignature(String payload, String signatureHeader);
+
+    RazorpayWebhookEvent recordOrGetWebhookEvent(String eventIdHeader, String rawPayload);
+
+    void processRecordedWebhookEvent(Long webhookEventId);
+
+    void markWebhookEventFailed(Long webhookEventId, String errorMessage);
+
+    void activateFreePromoOrder(Shop shop, SubscriptionPlan plan);
+
 
     /* ================= ADMIN OVERRIDE ================= */
     void extendTrial(String shopCode, int days);

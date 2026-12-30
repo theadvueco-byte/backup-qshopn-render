@@ -32,6 +32,22 @@ public class NotificationServiceImpl implements NotificationService{
         notificationRepo.save(notification);
     }
 
+    @Override
+    @Transactional
+    public void markAsReadForShop(Long notificationId, Shop shop) {
+        Notification notification = notificationRepo.findById(notificationId)
+                .orElseThrow(() -> new RuntimeException("Notification not found"));
+        if (notification.getShop() == null || !notification.getShop().getId().equals(shop.getId())) {
+            throw new org.springframework.web.server.ResponseStatusException(
+                    org.springframework.http.HttpStatus.FORBIDDEN,
+                    "Unauthorized access to another shop's notification"
+            );
+        }
+        notification.setRead(true);
+        notification.setIsDeleted(true);
+        notificationRepo.save(notification);
+    }
+
     // Soft-delete notification
     @Override
     @Transactional
@@ -41,6 +57,12 @@ public class NotificationServiceImpl implements NotificationService{
         notification.setRead(true);
         notification.setIsDeleted(true);
         notificationRepo.save(notification);
+    }
+
+    @Override
+    @Transactional
+    public void deleteNotificationForShop(Long notificationId, Shop shop) {
+        markAsReadForShop(notificationId, shop);
     }
 
     // Create notification
@@ -58,6 +80,17 @@ public class NotificationServiceImpl implements NotificationService{
         notification.setOrderNumber(orderNumber);
 
         notificationRepo.save(notification);
+    }
+
+    @Override
+    @Transactional
+    public void createNotificationIdempotent(Shop shop, String title, String message, String orderNumber) {
+        if (shop == null) return;
+        if (orderNumber != null && !orderNumber.isBlank()
+                && notificationRepo.existsByShopAndTitleAndOrderNumber(shop, title, orderNumber)) {
+            return;
+        }
+        createNotification(shop, title, message, orderNumber);
     }
 
     @Override

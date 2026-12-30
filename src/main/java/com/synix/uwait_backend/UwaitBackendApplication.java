@@ -1,6 +1,7 @@
 package com.synix.uwait_backend;
 
 import io.github.cdimascio.dotenv.Dotenv;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.SpringApplication;
 import org.springframework.boot.autoconfigure.SpringBootApplication;
@@ -12,6 +13,7 @@ import org.springframework.scheduling.annotation.EnableScheduling;
 import javax.sql.DataSource;
 import java.sql.Connection;
 
+@Slf4j
 @EnableCaching
 @EnableScheduling
 @ComponentScan
@@ -19,7 +21,7 @@ import java.sql.Connection;
 public class UwaitBackendApplication {
 
 
-	@Autowired
+	@Autowired(required = false)
 	private DataSource dataSource;
 
 	public static void main(String[] args) {
@@ -37,19 +39,20 @@ public class UwaitBackendApplication {
 
 	@EventListener(ApplicationReadyEvent.class)
 	public void onStartup() {
-		System.out.println();
-		try (Connection conn = dataSource.getConnection()) {
-			if (conn.isValid(2)) {
-				System.out.println("Database Connected");
-			} else {
-				System.out.println("Database NOT Connected");
+		
+
+		
+		if (dataSource != null) {
+			try (Connection conn = dataSource.getConnection()) {
+				if (conn.isValid(2)) {
+					log.info("Database connected successfully");
+				} else {
+					log.warn("Database connection validation returned false");
+				}
+			} catch (Exception e) {
+				log.error("Database connection failed: {}", e.getMessage());
 			}
-		} catch (Exception e) {
-			System.out.println("Database Connection Failed: " + e.getMessage());
 		}
-		System.out.println("Server running on port 8080");
-		System.out.println("http://localhost:8080/swagger-ui/index.html#/");
-		System.out.println();
 
 		System.out.println("==============================================================================");
 		System.out.println("   ____          _            __ _ _       _       __     __   ____  ");
@@ -60,5 +63,7 @@ public class UwaitBackendApplication {
 		System.out.println("  =========|_|==============|___/=/_/_/_/                               ");
 		System.out.println("==============================================================================");
 		System.out.println(); 
+
+		log.info("QShopn backend started (Swagger: /swagger-ui/index.html#/)");
 	}
 }

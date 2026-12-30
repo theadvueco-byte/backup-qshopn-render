@@ -9,9 +9,15 @@ import com.synix.uwait_backend.repository.ShopRepository;
 import com.synix.uwait_backend.service.SubscriptionGuardService;
 import jakarta.transaction.Transactional;
 import lombok.RequiredArgsConstructor;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Sort;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.*;
+import org.springframework.web.server.ResponseStatusException;
 
 import java.util.List;
 import java.util.Map;
@@ -27,6 +33,24 @@ public class CategoryController {
     private final ProductRepository productRepository;
 
 
+    private String validateAndNormalizeCategoryName(String rawName, Shop shop, Long excludeId) {
+        String cleanName = rawName == null ? "" : rawName.trim();
+        if (cleanName.isEmpty()) {
+            throw new IllegalArgumentException("Category name is required");
+        }
+        if (!cleanName.matches(".*[\\p{L}0-9].*")) {
+            throw new IllegalArgumentException("Category name must contain letters or numbers");
+        }
+        boolean duplicate = categoryRepo.findByShopId(shop.getId()).stream()
+                .anyMatch(c -> (excludeId == null || !excludeId.equals(c.getId()))
+                        && c.getName() != null
+                        && c.getName().trim().equalsIgnoreCase(cleanName));
+        if (duplicate) {
+            throw new IllegalArgumentException("Category already exists");
+        }
+        return cleanName;
+    }
+
     @PostMapping
     public Category create(@RequestBody Category c, Authentication auth) {
         Shop shop = shopRepo.findByOwner_Email(auth.getName()).orElseThrow();
@@ -34,6 +58,7 @@ public class CategoryController {
         // PLAN CHECK
         guard.checkCategoryLimit(shop);
 
+        c.setName(validateAndNormalizeCategoryName(c.getName(), shop, null));
         c.setShop(shop);
         return categoryRepo.save(c);
     }
@@ -55,7 +80,7 @@ public class CategoryController {
             throw new RuntimeException("Unauthorized access");
         }
 
-        existing.setName(updated.getName());
+        existing.setName(validateAndNormalizeCategoryName(updated.getName(), shop, existing.getId()));
         return categoryRepo.save(existing);
     }
 
@@ -64,7 +89,39 @@ public class CategoryController {
     @GetMapping
     public List<Category> list(Authentication auth) {
         Shop shop = shopRepo.findByOwner_Email(auth.getName()).orElseThrow();
-        return categoryRepo.findByShopId(shop.getId());
+        List<Category> list = categoryRepo.findByShopId(shop.getId());
+        list.forEach(c -> {
+            if (c.getCreatedAt() == null) {
+                c.setCreatedAt(java.time.LocalDateTime.now(java.time.ZoneId.of("Asia/Kolkata")));
+            }
+        });
+        return list;
+    }
+
+    @GetMapping("/paged")
+    public Page<Category> listPaged(
+            @RequestParam(defaultValue = "0") int page,
+            @RequestParam(defaultValue = "10") int size,
+            @RequestParam(required = false) String search,
+            Authentication auth
+    ) {
+        if (auth == null || !auth.isAuthenticated()) {
+            throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Authentication required");
+        }
+
+        Shop shop = shopRepo.findByOwner_Email(auth.getName()).orElseThrow();
+        int safePage = Math.max(0, page);
+        int safeSize = Math.min(Math.max(1, size), 100);
+        Pageable pageable = PageRequest.of(safePage, safeSize, Sort.by(Sort.Direction.DESC, "id"));
+        String cleanSearch = (search != null && !search.isBlank()) ? search.trim() : null;
+
+        return categoryRepo.findOwnerCategoriesPaged(shop.getId(), cleanSearch, pageable)
+                .map(c -> {
+                    if (c.getCreatedAt() == null) {
+                        c.setCreatedAt(java.time.LocalDateTime.now(java.time.ZoneId.of("Asia/Kolkata")));
+                    }
+                    return c;
+                });
     }
 
     @DeleteMapping("/{id}")
@@ -84,7 +141,11 @@ public class CategoryController {
             throw new RuntimeException("Unauthorized access");
         }
 
-        // Get all products linked to this category
+        if (productRepository.existsByCategory_IdAndActiveTrue(id)) {
+            throw new RuntimeException("Cannot delete category with active products");
+        }
+
+        // Get any inactive/soft-deleted products linked to this category
         List<Product> products = productRepository.findByCategory_Id(id);
 
         // Unlink category from all products

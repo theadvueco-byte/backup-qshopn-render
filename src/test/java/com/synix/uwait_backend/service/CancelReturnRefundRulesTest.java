@@ -22,6 +22,8 @@ import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
+import java.time.ZoneId;
+import com.synix.uwait_backend.config.DateTimeProvider;
 import com.synix.uwait_backend.dto.ReturnItemSelection;
 import org.mockito.ArgumentCaptor;
 
@@ -49,6 +51,8 @@ class CancelReturnRefundRulesTest {
     @Mock private PaymentProofAuditRepository paymentProofAuditRepo;
     @Mock private EmailNotificationService emailNotificationService;
     @Mock private OrderTimelineEventRepository timelineRepo;
+    @Mock private ShopAuthorizationService shopAuthorizationService;
+    @Mock private PromoCodeService promoCodeService;
     @InjectMocks private OrderServiceImpl service;
 
     private Shop shop;
@@ -59,6 +63,8 @@ class CancelReturnRefundRulesTest {
     @BeforeEach
     void setUp() {
         ReflectionTestUtils.setField(service, "returnWindowDays", 7);
+        ReflectionTestUtils.setField(service, "stockManagementService",
+                new StockManagementService(productRepo, stockHistoryRepo, new DateTimeProvider(ZoneId.of("Asia/Kolkata"))));
         shop = new Shop();
         shop.setId(UUID.randomUUID());
         shop.setShopName("Demo Shop");
@@ -93,6 +99,8 @@ class CancelReturnRefundRulesTest {
         order.setItems(List.of(item, item2));
         order.setPaymentMode(PaymentMode.COD);
         when(orderRepo.findById(42L)).thenReturn(Optional.of(order));
+        when(orderRepo.findByIdForUpdate(42L)).thenReturn(Optional.of(order));
+        when(shopAuthorizationService.requireOwnedShop("owner@example.com")).thenReturn(shop);
         when(productRepo.findById(5L)).thenReturn(Optional.of(product));
         when(productRepo.findById(6L)).thenReturn(Optional.of(product2));
         when(orderRepo.findByIdAndShop(42L, shop)).thenReturn(Optional.of(order));
@@ -188,6 +196,7 @@ class CancelReturnRefundRulesTest {
         assertEquals(6, product2.getStock());
         assertEquals(RequestStatus.APPROVED, req.getStatus());
         assertEquals("Ok, cancelled", req.getOwnerResponse());
+        verify(promoCodeService).reverseShopOrderPromos(eq(shop), eq(42L), any(), any());
         assertNull(order.getReturnRefundStatus()); // cash on delivery: nothing was paid
         // approving again finds no pending request
         req.setStatus(RequestStatus.APPROVED);
@@ -304,7 +313,7 @@ class CancelReturnRefundRulesTest {
         order.setStatus(OrderStatus.RETURNED);
         service.resolveReturnRefundByOwner(42L, "UTR1", "sent");
         assertEquals(ReturnRefundStatus.RESOLVED, order.getReturnRefundStatus());
-        assertEquals("This refund has already been completed",
+        assertEquals("Refund has already been resolved for this order",
                 assertThrows(RuntimeException.class, () -> service.resolveReturnRefundByOwner(42L, "UTR2", "again")).getMessage());
         assertEquals("UTR1", order.getReturnRefundRef());
         assertEquals(new BigDecimal("240.00"), order.getReturnRefundAmount());

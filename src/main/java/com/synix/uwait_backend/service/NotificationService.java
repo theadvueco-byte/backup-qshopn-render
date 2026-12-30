@@ -12,11 +12,19 @@ public interface NotificationService {
 
     void markAsRead(Long notificationId);
 
+    void markAsReadForShop(Long notificationId, Shop shop);
+
     void deleteNotification(Long notificationId);
+
+    void deleteNotificationForShop(Long notificationId, Shop shop);
 
     void createNotification(Shop shop, String title, String message);
 
     void createNotification(Shop shop, String title, String message, String orderNumber);
+
+    default void createNotificationIdempotent(Shop shop, String title, String message, String orderNumber) {
+        createNotification(shop, title, message, orderNumber);
+    }
 
     void deleteAllNotifications(Shop shop);
 }
