@@ -118,7 +118,8 @@ ORDER BY o.createdAt DESC
     @Query("SELECT SUM(o.totalAmount) FROM Order o WHERE o.status = 'COMPLETED' AND MONTH(o.createdAt) = :month")
     BigDecimal sumCompletedOrdersAmountByMonth(int month);
 
-    @Query("SELECT SUM(o.totalAmount) FROM Order o WHERE o.status = 'PENDING'")
+    // pending = orders still in progress (not yet completed, and not cancelled, returned or refunded)
+    @Query("SELECT SUM(o.totalAmount) FROM Order o WHERE o.status IN (com.synix.uwait_backend.model.OrderStatus.NEW, com.synix.uwait_backend.model.OrderStatus.PAID, com.synix.uwait_backend.model.OrderStatus.CONFIRMED, com.synix.uwait_backend.model.OrderStatus.OUT_FOR_DELIVERY)")
     BigDecimal sumPendingPayments();
 
 
@@ -241,7 +242,7 @@ AND COALESCE(o.completedAt, o.createdAt) BETWEEN :start AND :end
     SELECT COALESCE(SUM(o.totalAmount), 0)
     FROM Order o
     WHERE o.shop = :shop
-      AND o.status = 'PENDING'
+      AND o.status IN (com.synix.uwait_backend.model.OrderStatus.NEW, com.synix.uwait_backend.model.OrderStatus.PAID, com.synix.uwait_backend.model.OrderStatus.CONFIRMED, com.synix.uwait_backend.model.OrderStatus.OUT_FOR_DELIVERY)
 """)
     BigDecimal sumPendingPayments(@Param("shop") Shop shop);
 
