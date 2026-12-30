@@ -30,6 +30,7 @@ import org.mockito.ArgumentCaptor;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyList;
+import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.*;
 
@@ -420,5 +421,8 @@ class CancelReturnRefundRulesTest {
         assertEquals(ReturnRefundStatus.RESOLVED, order.getReturnRefundStatus());
         assertEquals(new BigDecimal("60.50"), order.getReturnRefundAmount());
         assertEquals("UTR5", order.getReturnRefundRef());
+        // the customer is told the amount that was really paid back, not the order total
+        verify(emailNotificationService).sendMail(eq("alice@example.com"), anyString(),
+                org.mockito.ArgumentMatchers.argThat(body -> body.contains("refund of ₹60.50") && body.contains("part of the order total ₹240.00")));
     }
 }
