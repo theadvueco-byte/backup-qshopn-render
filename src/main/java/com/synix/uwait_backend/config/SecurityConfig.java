@@ -165,7 +165,9 @@ public class SecurityConfig {
         ));
 
         configuration.setAllowedHeaders(List.of(
-                "Authorization","Content-Type","Accept","Origin"
+                "Authorization","Content-Type","Accept","Origin",
+                // the order tracking page sends this after the OTP check; without it the browser refuses the call
+                "X-Order-Token"
         ));
 
         configuration.setExposedHeaders(List.of("Authorization"));

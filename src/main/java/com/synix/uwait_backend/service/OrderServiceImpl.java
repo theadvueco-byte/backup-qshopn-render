@@ -973,7 +973,7 @@ public class OrderServiceImpl implements OrderService{
         // Send email to customer
 //        emailService.sendOrderInfoMail(
 //                order.getCustomerEmail(),
-//                "Order Confirmed - #" + order.getId(),
+//                "Order Confirmed - #" + order.getFormattedOrderNumber(),
 //                "Order Confirmed",
 //                order.getCustomerName(),
 //                order,
@@ -984,8 +984,8 @@ public class OrderServiceImpl implements OrderService{
         //smtp email service
         emailNotificationService.sendMail(
                 order.getCustomerEmail(),
-                "Order Confirmed - #" + order.getId(),
-                "Your payment has been verified for Order #" + order.getId() + ". Thank you for your order!"
+                "Order Confirmed - #" + order.getFormattedOrderNumber(),
+                "Your payment has been verified for Order #" + order.getFormattedOrderNumber() + ". Thank you for your order!"
         );
 
     }
@@ -1059,7 +1059,7 @@ public class OrderServiceImpl implements OrderService{
         // Notify customer
 //        emailService.sendOrderInfoMail(
 //                order.getCustomerEmail(),
-//                "Out for Delivery - Order #" + order.getId(),
+//                "Out for Delivery - Order #" + order.getFormattedOrderNumber(),
 //                "Out for Delivery ",
 //                order.getCustomerName(),
 //                order,
@@ -1070,7 +1070,7 @@ public class OrderServiceImpl implements OrderService{
         //smtp email service
         emailNotificationService.sendMail(
                 order.getCustomerEmail(),
-                "Out for Delivery - Order #" + order.getId(),
+                "Out for Delivery - Order #" + order.getFormattedOrderNumber(),
                 "Your order is on the way and will reach you soon."
         );
 
@@ -1102,7 +1102,7 @@ public class OrderServiceImpl implements OrderService{
         // Notify customer
 //        emailService.sendOrderInfoMail(
 //                order.getCustomerEmail(),
-//                "Order Completed - #" + order.getId(),
+//                "Order Completed - #" + order.getFormattedOrderNumber(),
 //                "Order Completed ",
 //                order.getCustomerName(),
 //                order,
@@ -1113,7 +1113,7 @@ public class OrderServiceImpl implements OrderService{
         //smtp email service
         emailNotificationService.sendMail(
                 order.getCustomerEmail(),
-                "Order Completed - #" + order.getId(),
+                "Order Completed - #" + order.getFormattedOrderNumber(),
                 "Your order has been completed. Thank you for shopping with us!"
         );
 
@@ -1178,7 +1178,7 @@ public class OrderServiceImpl implements OrderService{
         // Notify customer
 //        emailService.sendOrderInfoMail(
 //                order.getCustomerEmail(),
-//                "Order Cancelled - #" + order.getId(),
+//                "Order Cancelled - #" + order.getFormattedOrderNumber(),
 //                "Order Cancelled",
 //                order.getCustomerName(),
 //                order,
@@ -1188,7 +1188,7 @@ public class OrderServiceImpl implements OrderService{
         //smtp email service
         emailNotificationService.sendMail(
                 order.getCustomerEmail(),
-                "Order Cancelled - #" + order.getId(),
+                "Order Cancelled - #" + order.getFormattedOrderNumber(),
                 "Your order was cancelled by the shop owner. Reason: " + reason
         );
 
@@ -1196,7 +1196,7 @@ public class OrderServiceImpl implements OrderService{
         // Notify owner
 //        emailService.sendOrderInfoMail(
 //                order.getShop().getOwnerEmail(),
-//                "Order Cancelled by Customer - #" + order.getId(),
+//                "Order Cancelled by Customer - #" + order.getFormattedOrderNumber(),
 //                "Order Cancelled",
 //                order.getShop().getShopName(),
 //                order,
@@ -1206,7 +1206,7 @@ public class OrderServiceImpl implements OrderService{
         //smtp email service
         emailNotificationService.sendMail(
                 order.getShop().getOwnerEmail(),
-                "Order Cancelled - #" + order.getId(),
+                "Order Cancelled - #" + order.getFormattedOrderNumber(),
                 "You cancelled this order. Reason: " + reason
         );
 
@@ -1281,7 +1281,7 @@ public class OrderServiceImpl implements OrderService{
         // OWNER EMAIL
 //        emailService.sendOrderInfoMail(
 //                order.getShop().getOwnerEmail(),
-//                "Order Cancelled by Customer - #" + order.getId(),
+//                "Order Cancelled by Customer - #" + order.getFormattedOrderNumber(),
 //                "Order Cancelled",
 //                order.getShop().getShopName(),
 //                order,
@@ -1291,7 +1291,7 @@ public class OrderServiceImpl implements OrderService{
         //smtp email service
         emailNotificationService.sendMail(
                 order.getShop().getOwnerEmail(),
-                "Order Cancelled by Customer - #" + order.getId(),
+                "Order Cancelled by Customer - #" + order.getFormattedOrderNumber(),
                 "Customer cancelled the order. Reason: " + reason
         );
 
@@ -1301,7 +1301,7 @@ public class OrderServiceImpl implements OrderService{
 
 //        emailService.sendOrderInfoMail(
 //                order.getCustomerEmail(),
-//                "Order Cancelled by Customer - #" + order.getId(),
+//                "Order Cancelled by Customer - #" + order.getFormattedOrderNumber(),
 //                "Order Cancelled",
 //                order.getShop().getShopName(),
 //                order,
@@ -1311,7 +1311,7 @@ public class OrderServiceImpl implements OrderService{
         //smtp email service
         emailNotificationService.sendMail(
                 order.getCustomerEmail(),
-                "Order Cancelled Successfully - #" + order.getId(),
+                "Order Cancelled Successfully - #" + order.getFormattedOrderNumber(),
                 "Your order has been cancelled successfully."
         );
     }
@@ -1367,13 +1367,13 @@ public class OrderServiceImpl implements OrderService{
             notificationService.createNotification(
                     order.getShop(),
                     "Cancellation Requested",
-                    "Customer asked to cancel Order #" + order.getId() + ": " + reason
+                    "Customer asked to cancel Order #" + order.getFormattedOrderNumber() + ": " + reason
             );
             if (order.getShop().getOwnerEmail() != null) {
                 emailNotificationService.sendMail(
                         order.getShop().getOwnerEmail(),
-                        "Cancellation Request - Order #" + order.getId(),
-                        "A customer asked to cancel Order #" + order.getId()
+                        "Cancellation Request - Order #" + order.getFormattedOrderNumber(),
+                        "A customer asked to cancel Order #" + order.getFormattedOrderNumber()
                                 + " (Amount: \u20B9" + order.getTotalAmount() + ").\nReason: " + reason
                                 + "\nPlease approve or reject the request in your Orders page."
                 );
@@ -1436,8 +1436,8 @@ public class OrderServiceImpl implements OrderService{
         if (order.getCustomerEmail() != null && !order.getCustomerEmail().isBlank()) {
             emailNotificationService.sendMail(
                     order.getCustomerEmail(),
-                    "Cancellation Approved - Order #" + order.getId(),
-                    "Your request to cancel Order #" + order.getId() + " was approved.\n" + note
+                    "Cancellation Approved - Order #" + order.getFormattedOrderNumber(),
+                    "Your request to cancel Order #" + order.getFormattedOrderNumber() + " was approved.\n" + note
                             + (refundDue ? "\nThe shop will pay back \u20B9" + order.getTotalAmount() + " you paid." : "")
             );
         }
@@ -1460,8 +1460,8 @@ public class OrderServiceImpl implements OrderService{
         if (order.getCustomerEmail() != null && !order.getCustomerEmail().isBlank()) {
             emailNotificationService.sendMail(
                     order.getCustomerEmail(),
-                    "Cancellation Request Update - Order #" + order.getId(),
-                    "Your request to cancel Order #" + order.getId() + " was not approved.\nReason: " + note
+                    "Cancellation Request Update - Order #" + order.getFormattedOrderNumber(),
+                    "Your request to cancel Order #" + order.getFormattedOrderNumber() + " was not approved.\nReason: " + note
             );
         }
     }
@@ -1615,7 +1615,7 @@ public class OrderServiceImpl implements OrderService{
         // Notify owner
 //        emailService.sendMail(
 //                order.getShop().getOwnerEmail(),
-//                "New Order Request - Order #" + order.getId(),
+//                "New Order Request - Order #" + order.getFormattedOrderNumber(),
 //                "Type: " + type + "\nMessage: " + message
 //        );
     }
@@ -1674,7 +1674,7 @@ public class OrderServiceImpl implements OrderService{
 
 //        emailService.sendOrderInfoMail(
 //                order.getCustomerEmail(),
-//                "Refund Approved - Order #" + order.getId(),
+//                "Refund Approved - Order #" + order.getFormattedOrderNumber(),
 //                "Refund Approved",
 //                order.getCustomerName(),
 //                order,
@@ -1684,8 +1684,8 @@ public class OrderServiceImpl implements OrderService{
         //smtp email service
         emailNotificationService.sendMail(
                 order.getCustomerEmail(),
-                "Refund Approved - Order #" + order.getId(),
-                "Your refund request has been approved for Order #" + order.getId() + "."
+                "Refund Approved - Order #" + order.getFormattedOrderNumber(),
+                "Your refund request has been approved for Order #" + order.getFormattedOrderNumber() + "."
         );
 
 
@@ -1693,7 +1693,7 @@ public class OrderServiceImpl implements OrderService{
 
 //        emailService.sendOrderInfoMail(
 //                order.getShop().getOwnerEmail(),
-//                "Refund Approved - Order #" + order.getId(),
+//                "Refund Approved - Order #" + order.getFormattedOrderNumber(),
 //                "Refund Approved",
 //                order.getShop().getShopName(),
 //                order,
@@ -1703,8 +1703,8 @@ public class OrderServiceImpl implements OrderService{
         //smtp email service
         emailNotificationService.sendMail(
                 order.getShop().getOwnerEmail(),
-                "Refund Approved - Order #" + order.getId(),
-                "Refund has been processed successfully for Order #" + order.getId() + "."
+                "Refund Approved - Order #" + order.getFormattedOrderNumber(),
+                "Refund has been processed successfully for Order #" + order.getFormattedOrderNumber() + "."
         );
 
     }
@@ -1736,7 +1736,7 @@ public class OrderServiceImpl implements OrderService{
 
 //        emailService.sendOrderInfoMail(
 //                order.getCustomerEmail(),
-//                "Order Request " + (approve ? "Approved" : "Rejected") + " - #" + order.getId(),
+//                "Order Request " + (approve ? "Approved" : "Rejected") + " - #" + order.getFormattedOrderNumber(),
 //                approve ? "Order Approved" : "Order Rejected",
 //                order.getCustomerName(),
 //                order,
@@ -1757,7 +1757,7 @@ public class OrderServiceImpl implements OrderService{
 
         emailNotificationService.sendMail(
                 order.getCustomerEmail(),
-                "Order Request " + (approve ? "Approved" : "Rejected") + " - #" + order.getId(),
+                "Order Request " + (approve ? "Approved" : "Rejected") + " - #" + order.getFormattedOrderNumber(),
                 emailMessage
         );
 
@@ -1768,7 +1768,7 @@ public class OrderServiceImpl implements OrderService{
 
 //        emailService.sendOrderInfoMail(
 //                order.getShop().getOwnerEmail(),
-//                "New Order Request - #" + order.getId(),
+//                "New Order Request - #" + order.getFormattedOrderNumber(),
 //                "New Customer Request",
 //                order.getShop().getShopName(),
 //                order,
@@ -1778,13 +1778,13 @@ public class OrderServiceImpl implements OrderService{
         //smtp email service
         emailNotificationService.sendMail(
                 order.getShop().getOwnerEmail(),
-                "New Order Received - #" + order.getId(),
+                "New Order Received - #" + order.getFormattedOrderNumber(),
                 "New order received from " + order.getCustomerName() + " | Amount: ₹" + order.getTotalAmount()
         );
 
 //        emailService.sendOrderInfoMail(
 //                order.getCustomerEmail(),
-//                "Order Confirmed - #" + order.getId(),
+//                "Order Confirmed - #" + order.getFormattedOrderNumber(),
 //                "Thank You for Your Order",
 //                order.getCustomerName(),
 //                order,
@@ -1796,7 +1796,7 @@ public class OrderServiceImpl implements OrderService{
         //smtp email service
         emailNotificationService.sendMail(
                 order.getCustomerEmail(),
-                "Order Confirmed - #" + order.getId(),
+                "Order Confirmed - #" + order.getFormattedOrderNumber(),
                 "Your order has been placed successfully with " + order.getShop().getShopName() + ". Our team will start processing it shortly."
         );
 
@@ -1979,13 +1979,13 @@ public class OrderServiceImpl implements OrderService{
             notificationService.createNotification(
                     order.getShop(),
                     "Return Requested",
-                    "Customer requested return for Order #" + order.getId() + ": " + reason.trim()
+                    "Customer requested return for Order #" + order.getFormattedOrderNumber() + ": " + reason.trim()
             );
             if (order.getShop().getOwnerEmail() != null) {
                 emailNotificationService.sendMail(
                         order.getShop().getOwnerEmail(),
-                        "Return Request – Order #" + order.getId(),
-                        "A customer requested a product return for Order #" + order.getId()
+                        "Return Request – Order #" + order.getFormattedOrderNumber(),
+                        "A customer requested a product return for Order #" + order.getFormattedOrderNumber()
                                 + " (Amount: ₹" + order.getTotalAmount() + ").\nReason: " + reason.trim()
                 );
             }
@@ -2067,11 +2067,11 @@ public class OrderServiceImpl implements OrderService{
 
         if (order.getCustomerEmail() != null && !order.getCustomerEmail().isBlank()) {
             String statusText = markResolved
-                    ? "Your return has been approved and your paid amount of ₹" + order.getTotalAmount() + " has been returned and marked resolved."
-                    : "Your return request for Order #" + order.getId() + " has been approved. Refund of ₹" + order.getTotalAmount() + " is being processed.";
+                    ? "Your return has been approved and your paid amount of ₹" + order.getReturnRefundAmount() + " has been returned and marked resolved."
+                    : "Your return request for Order #" + order.getFormattedOrderNumber() + " has been approved. Refund of ₹" + order.getReturnRefundAmount() + " is being processed.";
             emailNotificationService.sendMail(
                     order.getCustomerEmail(),
-                    "Return Approved – Order #" + order.getId(),
+                    "Return Approved – Order #" + order.getFormattedOrderNumber(),
                     "Dear " + order.getCustomerName() + ",\n\n" + statusText + "\n\nRegards,\n"
                             + (order.getShop() != null ? order.getShop().getShopName() : "Qshopn")
             );
@@ -2107,8 +2107,8 @@ public class OrderServiceImpl implements OrderService{
         if (order.getCustomerEmail() != null && !order.getCustomerEmail().isBlank()) {
             emailNotificationService.sendMail(
                     order.getCustomerEmail(),
-                    "Return Request Update – Order #" + order.getId(),
-                    "Dear " + order.getCustomerName() + ",\n\nYour return request for Order #" + order.getId()
+                    "Return Request Update – Order #" + order.getFormattedOrderNumber(),
+                    "Dear " + order.getCustomerName() + ",\n\nYour return request for Order #" + order.getFormattedOrderNumber()
                             + " was not approved.\nReason: " + note + "\n\nRegards,\n"
                             + (order.getShop() != null ? order.getShop().getShopName() : "Qshopn")
             );
@@ -2181,9 +2181,12 @@ public class OrderServiceImpl implements OrderService{
                     : "";
             emailNotificationService.sendMail(
                     order.getCustomerEmail(),
-                    "Refund Returned & Resolved – Order #" + order.getId(),
-                    "Dear " + order.getCustomerName() + ",\n\nYour paid amount of ₹" + order.getTotalAmount()
-                            + " for returned Order #" + order.getId() + " has been returned and marked as resolved."
+                    "Refund Returned & Resolved – Order #" + order.getFormattedOrderNumber(),
+                    "Dear " + order.getCustomerName() + ",\n\nYour refund of ₹" + order.getReturnRefundAmount()
+                            + (order.getReturnRefundAmount() != null && order.getTotalAmount() != null
+                            && order.getReturnRefundAmount().compareTo(order.getTotalAmount()) < 0
+                            ? " (part of the order total ₹" + order.getTotalAmount() + ")" : "")
+                            + " for returned Order #" + order.getFormattedOrderNumber() + " has been returned and marked as resolved."
                             + refLine + "\n\nRegards,\n"
                             + (order.getShop() != null ? order.getShop().getShopName() : "Qshopn")
             );
