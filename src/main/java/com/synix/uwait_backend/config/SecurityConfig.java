@@ -59,6 +59,7 @@ public class SecurityConfig {
                                 "/error",
                                 "/favicon.ico",
                                 "/actuator/health",
+                                "/ping", // light answer for uptime monitors: it never touches the database
                                 "/auth/**",
                                 "/api/auth/**",
                                 "/api/public/**",
