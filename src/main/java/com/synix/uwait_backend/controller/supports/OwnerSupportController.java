@@ -21,7 +21,8 @@ public class OwnerSupportController {
 
     //list all tickets for a shop
     @GetMapping("/{shopId}")
-    public ResponseEntity<?> list(@PathVariable String shopId) {
+    public ResponseEntity<?> list(@PathVariable String shopId, Authentication auth) {
+        service.assertOwnerOfShop(shopId, auth.getName());
         return ResponseEntity.ok(service.getOwnerTickets(shopId));
     }
 
@@ -29,8 +30,10 @@ public class OwnerSupportController {
     @PatchMapping("/{id}/respond")
     public ResponseEntity<?> respond(
             @PathVariable Long id,
-            @RequestBody TicketResponseRequest req
+            @RequestBody TicketResponseRequest req,
+            Authentication auth
     ) throws IOException {
+        service.assertOwnerOfTicket(id, auth.getName());
         service.respondToTicket(id, req);
         return ResponseEntity.ok(Map.of("message", "Response sent"));
     }
@@ -49,8 +52,10 @@ public class OwnerSupportController {
     @PatchMapping("/{id}/approve")
     public ResponseEntity<?> approveRequest(
             @PathVariable Long id,
-            @RequestBody String responseMessage
+            @RequestBody String responseMessage,
+            Authentication auth
     ) throws IOException {
+        service.assertOwnerOfTicket(id, auth.getName());
         service.processRequest(id, true, responseMessage);
         return ResponseEntity.ok(Map.of(
                 "message", "Request approved"
@@ -61,8 +66,10 @@ public class OwnerSupportController {
     @PatchMapping("/{id}/reject")
     public ResponseEntity<?> rejectRequest(
             @PathVariable Long id,
-            @RequestParam String responseMessage
+            @RequestParam String responseMessage,
+            Authentication auth
     ) throws IOException {
+        service.assertOwnerOfTicket(id, auth.getName());
         service.processRequest(id, false, responseMessage);
         return ResponseEntity.ok(Map.of(
                 "message", "Request rejected"

@@ -46,11 +46,12 @@ public interface OrderService {
 
     void cancelOrderByOwner(Long orderId, String reason) throws IOException;
 
-    void cancelOrderByCustomer(
-            Long orderId,
-            String email,
-            String reason
-    ) throws IOException;
+    /** The customer asks the shop to cancel; nothing changes until the owner approves. */
+    void requestCancellationByCustomer(Long orderId, String email, String reason);
+
+    void approveCancellationByOwner(Long orderId, String responseMessage);
+
+    void rejectCancellationByOwner(Long orderId, String responseMessage);
 
     /* ================= REQUEST ORDER ================= */
     void raiseOrderRequest(
@@ -70,9 +71,14 @@ public interface OrderService {
 
     void requestReturnByCustomer(Long orderId, String email, String reason);
 
+    void requestReturnByCustomer(Long orderId, String email, String reason, java.util.List<com.synix.uwait_backend.dto.ReturnItemSelection> items);
+
     void approveReturnByOwner(Long orderId, String responseMessage, boolean restoreStock, boolean markResolved);
 
     void rejectReturnByOwner(Long orderId, String responseMessage);
 
     void resolveReturnRefundByOwner(Long orderId, String refundRef, String responseMessage);
+
+    /** @param amount the amount paid back; null means everything that is due */
+    void resolveReturnRefundByOwner(Long orderId, String refundRef, String responseMessage, java.math.BigDecimal amount);
 }

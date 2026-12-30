@@ -10,6 +10,14 @@ public final class ShopInputRules {
     public static final int CATEGORY_MAX = 50;
     public static final int BIO_MAX = 120; // the database column holds 120 characters
     public static final int INSTAGRAM_MAX = 30;
+    public static final int ADDRESS_MAX = 250; // the database column holds 255 characters
+    public static final int AREA_MAX = 100;
+    public static final int CITY_MAX = 60;
+    public static final int UPI_ID_MAX = 100;
+
+    private static final Pattern CITY = Pattern.compile("^[\\p{L}][\\p{L}\\p{M} .'\u2019\\-]*$");
+    private static final Pattern PINCODE = Pattern.compile("^[1-9]\\d{5}$");
+    private static final Pattern UPI_ID = Pattern.compile("^[A-Za-z0-9._\\-]{2,64}@[A-Za-z][A-Za-z0-9]{1,30}$");
 
     // starts with a letter or digit; letters (any language), digits, spaces and & . , ' ( ) - / _ are allowed
     private static final Pattern NAME = Pattern.compile("^[\\p{L}\\p{N}][\\p{L}\\p{M}\\p{N} &.,'\u2019()\\-/_]*$");
@@ -96,5 +104,98 @@ public final class ShopInputRules {
             throw new IllegalArgumentException("Enter a valid Instagram ID (for example qshopn_test) or your instagram.com address");
         }
         return v;
+    }
+
+    private static String text(String raw) {
+        return raw == null ? "" : raw.trim().replaceAll("\\s+", " ");
+    }
+
+    public static String fullAddress(String raw) {
+        String v = text(raw);
+        if (v.isEmpty()) {
+            throw new IllegalArgumentException("Full address is required");
+        }
+        if (v.length() < 5) {
+            throw new IllegalArgumentException("Please enter the full address (at least 5 characters)");
+        }
+        if (v.length() > ADDRESS_MAX) {
+            throw new IllegalArgumentException("Address must be at most " + ADDRESS_MAX + " characters");
+        }
+        if (v.indexOf('<') >= 0 || v.indexOf('>') >= 0) {
+            throw new IllegalArgumentException("Address cannot contain < or >");
+        }
+        return v;
+    }
+
+    /** @return the area / landmark, or null when empty */
+    public static String area(String raw) {
+        String v = text(raw);
+        if (v.isEmpty()) {
+            return null;
+        }
+        if (v.length() > AREA_MAX) {
+            throw new IllegalArgumentException("Area must be at most " + AREA_MAX + " characters");
+        }
+        if (v.indexOf('<') >= 0 || v.indexOf('>') >= 0) {
+            throw new IllegalArgumentException("Area cannot contain < or >");
+        }
+        return v;
+    }
+
+    public static String city(String raw) {
+        String v = text(raw);
+        if (v.isEmpty()) {
+            throw new IllegalArgumentException("City is required");
+        }
+        if (v.length() < 2 || v.length() > CITY_MAX) {
+            throw new IllegalArgumentException("City must be 2 to " + CITY_MAX + " characters");
+        }
+        if (!CITY.matcher(v).matches()) {
+            throw new IllegalArgumentException("City can only have letters and spaces");
+        }
+        return v;
+    }
+
+    public static String pincode(String raw) {
+        String v = raw == null ? "" : raw.trim();
+        if (!PINCODE.matcher(v).matches()) {
+            throw new IllegalArgumentException("Please enter a valid 6-digit pincode");
+        }
+        return v;
+    }
+
+    /** @return the UPI id (like name@bank), or null when empty */
+    public static String upiId(String raw) {
+        if (raw == null || raw.isBlank()) {
+            return null;
+        }
+        String v = raw.trim();
+        if (v.length() > UPI_ID_MAX || !UPI_ID.matcher(v).matches()) {
+            throw new IllegalArgumentException("Please enter a valid UPI ID (for example name@bank)");
+        }
+        return v;
+    }
+
+    /** @return "latitude,longitude" with both numbers in range */
+    public static String gps(String raw) {
+        String v = raw == null ? "" : raw.trim();
+        if (v.isEmpty()) {
+            throw new IllegalArgumentException("Location is required. Please allow location access");
+        }
+        String[] parts = v.split(",");
+        if (parts.length != 2) {
+            throw new IllegalArgumentException("Location is not valid. Please capture it again");
+        }
+        try {
+            double lat = Double.parseDouble(parts[0].trim());
+            double lng = Double.parseDouble(parts[1].trim());
+            if (Double.isNaN(lat) || Double.isNaN(lng) || Double.isInfinite(lat) || Double.isInfinite(lng)
+                    || lat < -90 || lat > 90 || lng < -180 || lng > 180) {
+                throw new IllegalArgumentException("Location is not valid. Please capture it again");
+            }
+            return parts[0].trim() + "," + parts[1].trim();
+        } catch (NumberFormatException e) {
+            throw new IllegalArgumentException("Location is not valid. Please capture it again");
+        }
     }
 }

@@ -15,6 +15,7 @@ public class OrderItemResponse {
         this.productImageUrl = productImageUrl;
     }
 
+    private Long itemId;
     private Long productId;
     private String productName;
 

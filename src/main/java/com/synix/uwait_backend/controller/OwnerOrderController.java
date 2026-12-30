@@ -150,6 +150,28 @@ public class OwnerOrderController {
         ));
     }
 
+    @PatchMapping("/{id}/cancel-request/approve")
+    public ResponseEntity<?> approveCancellation(
+            @PathVariable Long id,
+            @RequestBody(required = false) Map<String, String> body,
+            Authentication auth
+    ) {
+        requireOwnOrder(id, auth);
+        orderService.approveCancellationByOwner(id, body != null ? body.get("responseMessage") : null);
+        return ResponseEntity.ok(Map.of("message", "Cancellation approved and the order is cancelled"));
+    }
+
+    @PatchMapping("/{id}/cancel-request/reject")
+    public ResponseEntity<?> rejectCancellation(
+            @PathVariable Long id,
+            @RequestBody(required = false) Map<String, String> body,
+            Authentication auth
+    ) {
+        requireOwnOrder(id, auth);
+        orderService.rejectCancellationByOwner(id, body != null ? body.get("responseMessage") : null);
+        return ResponseEntity.ok(Map.of("message", "Cancellation request rejected"));
+    }
+
     @PatchMapping("/{id}/return/resolve")
     public ResponseEntity<?> resolveReturnRefund(
             @PathVariable Long id,
@@ -159,7 +181,16 @@ public class OwnerOrderController {
         requireOwnOrder(id, auth);
         String refundRef = body != null ? body.get("refundRef") : null;
         String responseMessage = body != null ? body.get("responseMessage") : null;
-        orderService.resolveReturnRefundByOwner(id, refundRef, responseMessage);
+        java.math.BigDecimal refundAmount = null;
+        String rawAmount = body != null ? body.get("refundAmount") : null;
+        if (rawAmount != null && !rawAmount.isBlank()) {
+            try {
+                refundAmount = new java.math.BigDecimal(rawAmount.trim());
+            } catch (NumberFormatException e) {
+                throw new IllegalArgumentException("Enter a valid refund amount");
+            }
+        }
+        orderService.resolveReturnRefundByOwner(id, refundRef, responseMessage, refundAmount);
         return ResponseEntity.ok(Map.of(
                 "message", "Paid amount returned and return marked resolved"
         ));

@@ -86,6 +86,8 @@ class OwnerOrderOwnershipTest {
         assertRefused(() -> controller.approveReturn(10L, Map.of(), shop2Owner));
         assertRefused(() -> controller.rejectReturn(10L, Map.of("responseMessage", "no"), shop2Owner));
         assertRefused(() -> controller.resolveReturnRefund(10L, Map.of("refundRef", "R1"), shop2Owner));
+        assertRefused(() -> controller.approveCancellation(10L, Map.of("responseMessage", "ok"), shop2Owner));
+        assertRefused(() -> controller.rejectCancellation(10L, Map.of("responseMessage", "no"), shop2Owner));
     }
 
     @Test

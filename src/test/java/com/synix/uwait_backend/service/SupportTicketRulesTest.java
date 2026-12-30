@@ -165,4 +165,33 @@ class SupportTicketRulesTest {
         assertEquals("Ticket not found", assertThrows(RuntimeException.class, () -> service.getTicketForCustomer(7L, "bob@example.com")).getMessage());
         assertEquals("Ticket not found", assertThrows(RuntimeException.class, () -> service.getTicketForCustomer(99999L, "asha@example.com")).getMessage());
     }
+
+    // ----- an owner can only see and decide tickets of his own shop (CRR-REG-009) -----
+
+    @Test
+    void anOwnerCannotOpenOrDecideAnotherShopsTicketOrList() {
+        com.synix.uwait_backend.model.Shop mine = new com.synix.uwait_backend.model.Shop();
+        mine.setId(java.util.UUID.randomUUID());
+        mine.setPublicCode("MINE01");
+        com.synix.uwait_backend.model.Shop other = new com.synix.uwait_backend.model.Shop();
+        other.setId(java.util.UUID.randomUUID());
+        other.setPublicCode("OTHER2");
+        when(shopRepo.findByOwner_Email("me@example.com")).thenReturn(Optional.of(mine));
+        com.synix.uwait_backend.model.supports.SupportTicket own = new com.synix.uwait_backend.model.supports.SupportTicket();
+        own.setShop(mine);
+        com.synix.uwait_backend.model.supports.SupportTicket foreign = new com.synix.uwait_backend.model.supports.SupportTicket();
+        foreign.setShop(other);
+        when(ticketRepo.findById(1L)).thenReturn(Optional.of(own));
+        when(ticketRepo.findById(2L)).thenReturn(Optional.of(foreign));
+        when(ticketRepo.findById(3L)).thenReturn(Optional.empty());
+
+        assertDoesNotThrow(() -> service.assertOwnerOfTicket(1L, "me@example.com"));
+        assertEquals("Ticket not found", assertThrows(RuntimeException.class, () -> service.assertOwnerOfTicket(2L, "me@example.com")).getMessage());
+        assertEquals("Ticket not found", assertThrows(RuntimeException.class, () -> service.assertOwnerOfTicket(3L, "me@example.com")).getMessage());
+        assertEquals("Ticket not found", assertThrows(RuntimeException.class, () -> service.assertOwnerOfTicket(1L, "someone@example.com")).getMessage());
+
+        assertDoesNotThrow(() -> service.assertOwnerOfShop("mine01", "me@example.com"));
+        assertEquals("Shop not found", assertThrows(RuntimeException.class, () -> service.assertOwnerOfShop("OTHER2", "me@example.com")).getMessage());
+        assertEquals("Shop not found", assertThrows(RuntimeException.class, () -> service.assertOwnerOfShop(null, "me@example.com")).getMessage());
+    }
 }

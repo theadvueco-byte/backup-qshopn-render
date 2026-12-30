@@ -158,14 +158,14 @@ public class PublicOrderController {
         limit(http, "order-cancel");
         // cancelling needs the OTP check, like looking at the order
         orderTrackAccess.require(id, request.getEmail(), token);
-        orderService.cancelOrderByCustomer(
+        orderService.requestCancellationByCustomer(
                 id,
                 request.getEmail(),
                 request.getReason()
         );
 
         return ResponseEntity.ok(Map.of(
-                "message", "Order cancelled successfully"
+                "message", "Cancellation request sent to the shop"
         ));
     }
 
@@ -182,7 +182,8 @@ public class PublicOrderController {
         orderService.requestReturnByCustomer(
                 id,
                 request.getEmail(),
-                request.getReason()
+                request.getReason(),
+                request.getItems()
         );
 
         return ResponseEntity.ok(Map.of(

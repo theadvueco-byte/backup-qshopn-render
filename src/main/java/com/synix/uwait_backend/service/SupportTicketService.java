@@ -22,7 +22,13 @@ public interface SupportTicketService {
      List<SupportTicket> getOwnerTickets(String shopId);
 
     /* ================= OWNER / ADMIN RESPOND ================= */
-     void respondToTicket(Long ticketId, TicketResponseRequest req) throws IOException;
+     /** Throws "Ticket not found" unless the ticket belongs to the shop of this owner. */
+    void assertOwnerOfTicket(Long ticketId, String ownerEmail);
+
+    /** Throws "Shop not found" unless the shop code is the shop of this owner. */
+    void assertOwnerOfShop(String shopCode, String ownerEmail);
+
+    void respondToTicket(Long ticketId, TicketResponseRequest req) throws IOException;
 
     /* ================= ADMIN VIEW ================= */
      List<SupportTicket> getAdminTickets();

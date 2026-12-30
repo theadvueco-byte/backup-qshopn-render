@@ -246,6 +246,26 @@ public class SupportTicketServiceImpl implements SupportTicketService {
         return ticketRepo.findByShop(shop);
     }
 
+    @Override
+    public void assertOwnerOfTicket(Long ticketId, String ownerEmail) {
+        Shop mine = shopRepo.findByOwner_Email(ownerEmail)
+                .orElseThrow(() -> new RuntimeException("Ticket not found"));
+        SupportTicket ticket = ticketRepo.findById(ticketId)
+                .orElseThrow(() -> new RuntimeException("Ticket not found"));
+        if (ticket.getShop() == null || !ticket.getShop().getId().equals(mine.getId())) {
+            throw new RuntimeException("Ticket not found");
+        }
+    }
+
+    @Override
+    public void assertOwnerOfShop(String shopCode, String ownerEmail) {
+        Shop mine = shopRepo.findByOwner_Email(ownerEmail)
+                .orElseThrow(() -> new RuntimeException("Shop not found"));
+        if (shopCode == null || !shopCode.equalsIgnoreCase(mine.getPublicCode())) {
+            throw new RuntimeException("Shop not found");
+        }
+    }
+
     /* ================= OWNER / ADMIN RESPOND ================= */
     @Override
     public void respondToTicket(Long ticketId, TicketResponseRequest req) throws IOException {

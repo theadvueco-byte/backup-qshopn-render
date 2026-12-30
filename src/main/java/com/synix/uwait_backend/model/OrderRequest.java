@@ -41,6 +41,10 @@ public class OrderRequest {
     @Column(length = 1000)
     private String ownerResponse;
 
+    /** a return of only some items: "orderItemId:quantity,orderItemId:quantity"; empty means the whole order */
+    @Column(length = 1000)
+    private String returnItems;
+
     private LocalDateTime createdAt = LocalDateTime.now();
 }
 

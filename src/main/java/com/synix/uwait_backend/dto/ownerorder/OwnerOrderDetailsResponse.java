@@ -6,6 +6,7 @@ import lombok.*;
 
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
+import com.synix.uwait_backend.dto.ReturnItemSelection;
 import java.util.List;
 
 @Data
@@ -47,6 +48,10 @@ public class OwnerOrderDetailsResponse {
     private LocalDateTime returnResolvedAt;
     private String returnRequestStatus;
     private String returnOwnerResponse;
+    private List<ReturnItemSelection> returnItems;
+    private String cancelRequestStatus;
+    private String cancelRequestMessage;
+    private String cancelOwnerResponse;
 
     private List<OrderItemResponse> items;
     private List<OrderTimelineEventResponse> timeline;

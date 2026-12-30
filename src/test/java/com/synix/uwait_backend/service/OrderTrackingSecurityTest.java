@@ -204,10 +204,10 @@ class OrderTrackingSecurityTest {
         req.setReason("Changed my mind");
         assertThrows(RuntimeException.class, () -> c.cancelOrder(42L, req, null, new MockHttpServletRequest()));
         assertThrows(RuntimeException.class, () -> c.requestReturn(42L, req, "not-a-token", new MockHttpServletRequest()));
-        verify(orderService, never()).cancelOrderByCustomer(any(), any(), any());
+        verify(orderService, never()).requestCancellationByCustomer(any(), any(), any());
         String token = access.grant(42L, "alice@example.com");
         c.cancelOrder(42L, req, token, new MockHttpServletRequest());
-        verify(orderService).cancelOrderByCustomer(42L, "alice@example.com", "Changed my mind");
+        verify(orderService).requestCancellationByCustomer(42L, "alice@example.com", "Changed my mind");
     }
 
     @Test
