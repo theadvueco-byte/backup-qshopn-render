@@ -60,6 +60,7 @@ public interface OrderRepository extends JpaRepository<Order, Long> {
 
     Optional<Order> findByOrderNumber(String orderNumber);
 
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
     Optional<Order> findTopByOrderNumberStartingWithOrderByIdDesc(String prefix);
 
     long countByOrderNumberStartingWith(String prefix);

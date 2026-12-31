@@ -62,6 +62,9 @@ public class OrderServiceImpl implements OrderService{
     private final EmailNotificationService emailNotificationService;
     private final ZoneId appZoneId;
 
+    private static final java.util.concurrent.ConcurrentHashMap<String, java.util.concurrent.locks.ReentrantLock>
+            ORDER_NUMBER_LOCKS = new java.util.concurrent.ConcurrentHashMap<>();
+
     @Value("${app.frontend-url:http://localhost:5173}")
     private String frontendBaseUrl = "http://localhost:5173";
 
@@ -593,23 +596,31 @@ public class OrderServiceImpl implements OrderService{
 
         LocalDateTime now = LocalDateTime.now(zone());
         String prefix = String.format("%04d-%02d-", now.getYear(), now.getMonthValue());
-        long nextSeq = orderRepo.findTopByOrderNumberStartingWithOrderByIdDesc(prefix)
-                .map(last -> {
-                    String num = last.getOrderNumber();
-                    try {
-                        return Long.parseLong(num.substring(prefix.length())) + 1;
-                    } catch (Exception e) {
-                        return orderRepo.countByOrderNumberStartingWith(prefix);
-                    }
-                })
-                .orElse(0L);
-        order.setOrderNumber(String.format("%s%05d", prefix, nextSeq));
-        if (Boolean.TRUE.equals(order.getPayLater())) {
-            order.setPaymentReminderDueAt(now.plusHours(3));
-            order.setPaymentReminderAttempts(0);
-        }
+        java.util.concurrent.locks.ReentrantLock prefixLock =
+                ORDER_NUMBER_LOCKS.computeIfAbsent(prefix, k -> new java.util.concurrent.locks.ReentrantLock());
+        prefixLock.lock();
+        Order savedOrder;
+        try {
+            long nextSeq = orderRepo.findTopByOrderNumberStartingWithOrderByIdDesc(prefix)
+                    .map(last -> {
+                        String num = last.getOrderNumber();
+                        try {
+                            return Long.parseLong(num.substring(prefix.length())) + 1;
+                        } catch (Exception e) {
+                            return orderRepo.countByOrderNumberStartingWith(prefix);
+                        }
+                    })
+                    .orElse(0L);
+            order.setOrderNumber(String.format("%s%05d", prefix, nextSeq));
+            if (Boolean.TRUE.equals(order.getPayLater())) {
+                order.setPaymentReminderDueAt(now.plusHours(3));
+                order.setPaymentReminderAttempts(0);
+            }
 
-        Order savedOrder = orderRepo.save(order);
+            savedOrder = orderRepo.save(order);
+        } finally {
+            prefixLock.unlock();
+        }
 
         if (couponHistoryId != null) {
             promoCodeService.attachOrderToHistory(couponHistoryId, savedOrder.getId(), savedOrder.getFormattedOrderNumber());

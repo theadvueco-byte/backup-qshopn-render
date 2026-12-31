@@ -15,8 +15,10 @@ import org.springframework.web.bind.annotation.*;
 import java.io.IOException;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.UUID;
 
 @RestController
 @RequiredArgsConstructor
@@ -32,6 +34,7 @@ public class AdminController {
     private final OrderRepository orderRepository;
     private final ProductRepository productRepository;
     private final CategoryRepository categoryRepository;
+    private final UserRepository userRepository;
 
     // Activate a shop
     @PostMapping("/shop/activate/{publicCode}")
@@ -45,6 +48,50 @@ public class AdminController {
         return ResponseEntity.ok(
                 Map.of("message", "Shop activated successfully")
         );
+    }
+
+    // Get all registered users (including pre-onboarding users without a shop)
+    @GetMapping("/users")
+    public ResponseEntity<List<Map<String, Object>>> getAllRegisteredUsers() {
+        List<User> users = userRepository.findAllByOrderByCreatedAtDesc();
+        List<Map<String, Object>> response = users.stream().map(u -> {
+            Shop primaryShop = (u.getShops() != null && !u.getShops().isEmpty())
+                    ? u.getShops().get(0)
+                    : null;
+            Map<String, Object> item = new LinkedHashMap<>();
+            item.put("id", u.getId());
+            item.put("fullName", u.getFullName());
+            item.put("email", u.getEmail());
+            item.put("phone", u.getPhone());
+            item.put("role", u.getRole() != null ? u.getRole().name() : null);
+            item.put("enabled", u.isEnabled());
+            item.put("active", !Boolean.FALSE.equals(u.getActive()));
+            item.put("onboarded", u.isOnboarded());
+            item.put("createdAt", u.getCreatedAt());
+            item.put("hasShop", primaryShop != null);
+            item.put("shopName", primaryShop != null ? primaryShop.getShopName() : null);
+            item.put("shopPublicCode", primaryShop != null ? primaryShop.getPublicCode() : null);
+            return item;
+        }).toList();
+        return ResponseEntity.ok(response);
+    }
+
+    @PatchMapping("/users/{id}/block")
+    public ResponseEntity<?> blockUser(@PathVariable UUID id) {
+        User user = userRepository.findById(id)
+                .orElseThrow(() -> new RuntimeException("User not found"));
+        user.setActive(false);
+        userRepository.save(user);
+        return ResponseEntity.ok(Map.of("message", "User blocked successfully", "active", false));
+    }
+
+    @PatchMapping("/users/{id}/unblock")
+    public ResponseEntity<?> unblockUser(@PathVariable UUID id) {
+        User user = userRepository.findById(id)
+                .orElseThrow(() -> new RuntimeException("User not found"));
+        user.setActive(true);
+        userRepository.save(user);
+        return ResponseEntity.ok(Map.of("message", "User unblocked successfully", "active", true));
     }
 
     // Get all clients

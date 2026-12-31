@@ -50,6 +50,9 @@ public class User {
     @Column(nullable = false)
     private boolean enabled = false; // email verified
 
+    @Column(name = "active")
+    private Boolean active = true; // admin block/unblock flag
+
     @Column(nullable = false)
     private boolean onboarded = false; // onboarding completed
 

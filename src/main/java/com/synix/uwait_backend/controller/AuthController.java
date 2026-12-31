@@ -1,6 +1,7 @@
 package com.synix.uwait_backend.controller;
 
 import com.synix.uwait_backend.config.JwtUtil;
+import com.synix.uwait_backend.dto.ChangePasswordRequest;
 import com.synix.uwait_backend.dto.LoginRequest;
 import com.synix.uwait_backend.dto.LoginResponse;
 import com.synix.uwait_backend.dto.RegisterRequest;
@@ -155,6 +156,42 @@ public class AuthController {
         denyAccessToken(httpRequest);
         clearAuthCookies(httpRequest, httpResponse);
         return ResponseEntity.ok(Map.of("message", "Logged out successfully"));
+    }
+
+    @PostMapping("/change-password")
+    public ResponseEntity<?> changePassword(
+            @Valid @RequestBody ChangePasswordRequest req,
+            HttpServletRequest httpRequest,
+            HttpServletResponse httpResponse) {
+        limit(httpRequest, "change-password");
+        String email = authService.changePassword(req);
+        refreshTokenService.revokeAllForUser(email);
+
+        org.springframework.security.core.Authentication auth =
+                org.springframework.security.core.context.SecurityContextHolder.getContext().getAuthentication();
+        String role = auth != null && !auth.getAuthorities().isEmpty()
+                ? auth.getAuthorities().iterator().next().getAuthority().replaceFirst("^ROLE_", "")
+                : "CLIENT";
+        String freshAccess = jwtUtil.generateToken(email, role);
+        String freshRefresh = refreshTokenService.issueRefreshToken(email, role);
+        setAuthCookies(httpRequest, httpResponse, freshAccess, freshRefresh);
+
+        return ResponseEntity.ok(Map.of("message", "Password updated successfully"));
+    }
+
+    @PostMapping("/logout-all")
+    public ResponseEntity<?> logoutAll(
+            HttpServletRequest httpRequest,
+            HttpServletResponse httpResponse) {
+        org.springframework.security.core.Authentication auth =
+                org.springframework.security.core.context.SecurityContextHolder.getContext().getAuthentication();
+        if (auth == null || auth.getName() == null || "anonymousUser".equals(auth.getName())) {
+            return ResponseEntity.status(401).body(Map.of("message", "Unauthorized"));
+        }
+        refreshTokenService.revokeAllForUser(auth.getName().trim().toLowerCase());
+        denyAccessToken(httpRequest);
+        clearAuthCookies(httpRequest, httpResponse);
+        return ResponseEntity.ok(Map.of("message", "Logged out of all devices"));
     }
 
     private void setAuthCookies(

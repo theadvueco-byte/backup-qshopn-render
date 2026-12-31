@@ -22,5 +22,7 @@ public interface AuthService {
     UserMeResponse getCurrentUser();
 
     LoginResponse login(LoginRequest request);
+
+    String changePassword(ChangePasswordRequest req);
 }
 

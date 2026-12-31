@@ -133,8 +133,10 @@ public class PublicOrderController {
     public ResponseEntity<?> placeOrder(
             @PathVariable String code,
             @Valid @RequestBody CreateOrderRequest request,
-            @RequestParam PaymentMode paymentMode
+            @RequestParam PaymentMode paymentMode,
+            jakarta.servlet.http.HttpServletRequest http
     ) throws IOException {
+        limit(http, "place-order");
         Order savedOrder = orderService.placeOrder(code, request, paymentMode);
 
         return ResponseEntity.ok(Map.of(

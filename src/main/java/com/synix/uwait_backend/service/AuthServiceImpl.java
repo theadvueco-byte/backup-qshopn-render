@@ -249,6 +249,9 @@ public class AuthServiceImpl implements AuthService{
             if (!user.isEnabled()) {
                 throw new RuntimeException("Email not verified");
             }
+            if (Boolean.FALSE.equals(user.getActive())) {
+                throw new RuntimeException("Account is blocked. Please contact support.");
+            }
             loginAttempts.recordSuccess("login", email);
             String token = jwtUtil.generateToken(user);
             return new LoginResponse(token, user.getRole().name(), user.getFullName(), user.isOnboarded());
@@ -278,6 +281,30 @@ public class AuthServiceImpl implements AuthService{
             dummyHash = h;
         }
         return h;
+    }
+
+    @Override
+    public String changePassword(ChangePasswordRequest req) {
+        Authentication auth = SecurityContextHolder.getContext().getAuthentication();
+        if (auth == null || auth.getName() == null || "anonymousUser".equals(auth.getName())) {
+            throw new IllegalStateException("Unauthorized");
+        }
+        User user = userRepo.findByEmailIgnoreCase(auth.getName())
+                .orElseThrow(() -> new RuntimeException("User not found"));
+
+        if (!passwordEncoder.matches(req.getCurrentPassword(), user.getPassword())) {
+            throw new IllegalArgumentException("Current password is incorrect");
+        }
+        if (!req.getNewPassword().equals(req.getConfirmPassword())) {
+            throw new IllegalArgumentException("Passwords do not match");
+        }
+        if (passwordEncoder.matches(req.getNewPassword(), user.getPassword())) {
+            throw new IllegalArgumentException("New password must be different from current password");
+        }
+
+        user.setPassword(passwordEncoder.encode(req.getNewPassword()));
+        userRepo.save(user);
+        return user.getEmail();
     }
 
 }

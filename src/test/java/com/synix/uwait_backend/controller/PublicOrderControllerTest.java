@@ -112,11 +112,31 @@ class PublicOrderControllerTest {
 
         when(orderService.placeOrder("SHOP123", req, PaymentMode.COD)).thenReturn(order);
 
-        ResponseEntity<?> res = controller.placeOrder("SHOP123", req, PaymentMode.COD);
+        org.springframework.mock.web.MockHttpServletRequest http = new org.springframework.mock.web.MockHttpServletRequest();
+        http.setRemoteAddr("10.20.30.40");
+
+        ResponseEntity<?> res = controller.placeOrder("SHOP123", req, PaymentMode.COD, http);
         @SuppressWarnings("unchecked")
         Map<String, Object> body = (Map<String, Object>) res.getBody();
         assertNotNull(body);
         assertEquals(55L, body.get("orderId"));
+    }
+
+    @Test
+    void placeOrderRateLimitsAfterTwentyRequestsPerMinute() throws Exception {
+        CreateOrderRequest req = new CreateOrderRequest();
+        Order order = new Order();
+        order.setId(56L);
+        when(orderService.placeOrder("SHOP123", req, PaymentMode.COD)).thenReturn(order);
+
+        org.springframework.mock.web.MockHttpServletRequest http = new org.springframework.mock.web.MockHttpServletRequest();
+        http.setRemoteAddr("10.99.88.77");
+
+        for (int i = 0; i < 20; i++) {
+            controller.placeOrder("SHOP123", req, PaymentMode.COD, http);
+        }
+        assertThrows(com.synix.uwait_backend.exception.TooManyRequestsException.class,
+                () -> controller.placeOrder("SHOP123", req, PaymentMode.COD, http));
     }
 
     @Test
