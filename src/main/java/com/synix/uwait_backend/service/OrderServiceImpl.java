@@ -433,9 +433,16 @@ public class OrderServiceImpl implements OrderService{
         String phoneDigits = trimmedPhone.replaceAll("\\D", "");
         if (phoneDigits.length() == 12 && phoneDigits.startsWith("91")) {
             phoneDigits = phoneDigits.substring(2);
+        } else if (phoneDigits.length() == 11 && phoneDigits.startsWith("0")) {
+            phoneDigits = phoneDigits.substring(1);
         }
-        if (phoneDigits.length() < 10 || phoneDigits.length() > 15 || phoneDigits.matches("^0+$")) {
-            throw new RuntimeException("Please enter a valid phone number");
+        // an Indian mobile number: 10 digits, the first one 6 to 9
+        if (!phoneDigits.matches("^[6-9]\\d{9}$")) {
+            throw new RuntimeException("Please enter a valid 10-digit mobile number");
+        }
+        String trimmedPincode = request.getPincode() != null ? request.getPincode().trim() : "";
+        if (!trimmedPincode.isEmpty() && !trimmedPincode.matches("^[1-9]\\d{5}$")) {
+            throw new RuntimeException("Please enter a valid 6-digit pincode");
         }
 
         boolean isPayLater = Boolean.TRUE.equals(request.getPayLater()) && paymentMode == PaymentMode.UPI;

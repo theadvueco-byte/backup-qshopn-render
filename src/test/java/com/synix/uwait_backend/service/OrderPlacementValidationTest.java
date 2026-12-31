@@ -125,7 +125,40 @@ class OrderPlacementValidationTest {
         RuntimeException ex = assertThrows(RuntimeException.class,
                 () -> orderService.placeOrder("SHOP1", request, PaymentMode.COD));
 
-        assertTrue(ex.getMessage().contains("valid phone number"));
+        assertTrue(ex.getMessage().contains("valid 10-digit mobile number"));
+    }
+
+    @Test
+    void placeOrder_rejectsPhoneNumbersThatAreTooShortTooLongOrDoNotStartWith6To9() {
+        for (String bad : new String[] {"987654321", "98765432101", "1234567890", "5876543210", "abcdefghij", "+91 12345 67890"}) {
+            request.setCustomerPhone(bad);
+            RuntimeException ex = assertThrows(RuntimeException.class,
+                    () -> orderService.placeOrder("SHOP1", request, PaymentMode.COD), bad);
+            assertTrue(ex.getMessage().contains("valid 10-digit mobile number"), bad);
+        }
+    }
+
+    @Test
+    void placeOrder_acceptsPhoneNumbersWithSpacesPlus91OrALeadingZero() {
+        when(productRepo.findByIdForUpdate(product.getId())).thenReturn(Optional.of(product));
+        product.setAllowCod(false); // stops right after the customer checks, with a payment message
+        product.setAllowUpi(true);
+        for (String good : new String[] {"9876543210", "+91 98765 43210", "919876543210", "09876543210", " 98765-43210 "}) {
+            request.setCustomerPhone(good);
+            RuntimeException ex = assertThrows(RuntimeException.class,
+                    () -> orderService.placeOrder("SHOP1", request, PaymentMode.COD), good);
+            assertTrue(ex.getMessage().contains("Cash on Delivery is not available"), good + " -> " + ex.getMessage());
+        }
+    }
+
+    @Test
+    void placeOrder_rejectsAPincodeThatIsNotSixDigits() {
+        for (String bad : new String[] {"60001", "6000012", "012345", "60 0001", "abcdef"}) {
+            request.setPincode(bad);
+            RuntimeException ex = assertThrows(RuntimeException.class,
+                    () -> orderService.placeOrder("SHOP1", request, PaymentMode.COD), bad);
+            assertTrue(ex.getMessage().contains("valid 6-digit pincode"), bad);
+        }
     }
 }
 
