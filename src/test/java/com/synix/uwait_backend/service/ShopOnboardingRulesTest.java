@@ -39,6 +39,7 @@ class ShopOnboardingRulesTest {
     @Mock private PaymentImageValidator paymentImageValidator;
     @Mock private PaymentProofAuditRepository paymentProofAuditRepository;
     @Mock private EmailNotificationService emailNotificationService;
+    @Mock private PlatformSettingRepository platformSettingRepository;
     @InjectMocks private ShopOnboardingServiceImpl service;
 
     private User owner;
@@ -79,6 +80,7 @@ class ShopOnboardingRulesTest {
     void setUp() {
         ReflectionTestUtils.setField(service, "verifyUpiId", "platform@bank");
         ReflectionTestUtils.setField(service, "verifyUpiName", "qshopn");
+        ReflectionTestUtils.setField(service, "platformSettingRepository", platformSettingRepository);
         owner = new User();
         owner.setEmail("owner@example.com");
         shop = new Shop();
@@ -248,6 +250,15 @@ class ShopOnboardingRulesTest {
         String link = service.getUpiLink("owner@example.com");
         assertTrue(link.startsWith("upi://pay?pa=platform@bank&pn=qshopn&am=1&cu=INR"));
         assertTrue(link.endsWith("VERIFY_SHOP_00000000-0000-0000-0000-000000000042"));
+
+        when(platformSettingRepository.findById(ShopOnboardingServiceImpl.KEY_ONBOARDING_UPI_ID))
+                .thenReturn(Optional.of(new com.synix.uwait_backend.model.PlatformSetting(
+                        ShopOnboardingServiceImpl.KEY_ONBOARDING_UPI_ID, "admin@oksbi", null, "admin@qshopn.com")));
+        when(platformSettingRepository.findById(ShopOnboardingServiceImpl.KEY_ONBOARDING_UPI_NAME))
+                .thenReturn(Optional.of(new com.synix.uwait_backend.model.PlatformSetting(
+                        ShopOnboardingServiceImpl.KEY_ONBOARDING_UPI_NAME, "QShopn", null, "admin@qshopn.com")));
+        String overridden = service.getUpiLink("owner@example.com");
+        assertTrue(overridden.startsWith("upi://pay?pa=admin@oksbi&pn=QShopn&am=1&cu=INR"));
     }
 
     // ----- an owner who stopped in the middle continues at the first unfinished step -----
@@ -280,5 +291,18 @@ class ShopOnboardingRulesTest {
 
         shop.setUpiScreenshotPath("upi-screenshots/a.png");
         assertEquals("done", service.nextStep("owner@example.com"));
+
+        // An already-approved shop with location proof cannot re-submit location/UPI steps.
+        shop.setStatus(ShopStatus.APPROVE);
+        assertEquals("done", service.nextStep("owner@example.com"));
+
+        // If location/UPI proof was never uploaded yet, onboarding still resumes at location and allows submission.
+        shop.setShopPhotoPath(null);
+        shop.setGpsLocation(null);
+        shop.setUpiScreenshotPath(null);
+        assertEquals("/onboarding/location", service.nextStep("owner@example.com"));
+        when(fileStorageService.store(any(), any(), any())).thenReturn("shop-photos/new.png");
+        service.submitLocation("owner@example.com", new MockMultipartFile("shopPhoto", "a.png", "image/png", png(100)), "13.08,80.27");
+        assertEquals(ShopStatus.SUBMITTED_FOR_REVIEW, shop.getStatus());
     }
 }

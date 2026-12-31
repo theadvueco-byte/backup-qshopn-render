@@ -193,6 +193,7 @@ public class AuthServiceImpl implements AuthService{
             res.setEmail(user.getEmail().trim().toLowerCase());
             res.setRole(user.getRole().name());
             res.setEmailVerified(user.isEnabled());
+            res.setOnboarded(user.isOnboarded());
 
             // 🔥 Fetch shops
             List<Shop> shops = shopRepository.findAllByOwner(user);

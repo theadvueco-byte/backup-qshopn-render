@@ -141,6 +141,18 @@ public class GlobalExceptionHandler {
         return buildResponse(HttpStatus.BAD_REQUEST, "Missing Parameter", ex.getMessage(), request, null);
     }
 
+    @ExceptionHandler(org.springframework.web.multipart.MultipartException.class)
+    public ResponseEntity<?> handleMultipartException(org.springframework.web.multipart.MultipartException ex, HttpServletRequest request) {
+        Throwable root = ex.getMostSpecificCause();
+        log.warn("Multipart parse failed for {} {} -> {}: {}",
+                request != null ? request.getMethod() : "-",
+                request != null ? request.getRequestURI() : "-",
+                root.getClass().getSimpleName(),
+                root.getMessage());
+        return buildResponse(HttpStatus.BAD_REQUEST, "Upload Failed",
+                "Upload timed out or was interrupted. Please try again.", request, null);
+    }
+
     // ==========================================
     // 4. File Upload Limits (413)
     // ==========================================

@@ -32,6 +32,9 @@ public class SupportTicketServiceImpl implements SupportTicketService {
     private final EmailNotificationService emailNotificationService;
 
 
+    @org.springframework.beans.factory.annotation.Value("${app.admin.email:theadvue@qshopn.com}")
+    private String adminEmail = "theadvue@qshopn.com";
+
     /* ================= CUSTOMER RAISE ================= */
     @Override
     public SupportTicket raiseTicket(SupportTicketRequest req) throws IOException {
@@ -146,7 +149,7 @@ public class SupportTicketServiceImpl implements SupportTicketService {
                             "Regards,\nQShop Support Team";
 
             emailNotificationService.sendMail(
-                    "theadvue@qshopn.com",
+                    adminEmail,
                     "New Support Ticket",
                     emailMessage
             );
@@ -193,7 +196,7 @@ public class SupportTicketServiceImpl implements SupportTicketService {
 
         // Notify Admin
         emailNotificationService.sendMail(
-                "theadvue@qshopn.com",
+                adminEmail,
                 "Owner Support Ticket - " + req.getIssueType(),
                 """
                 Shop: %s

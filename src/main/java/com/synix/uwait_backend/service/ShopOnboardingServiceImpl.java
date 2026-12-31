@@ -4,6 +4,7 @@ import com.synix.uwait_backend.config.QrCodeGenerator;
 import com.synix.uwait_backend.model.*;
 import com.synix.uwait_backend.repository.AdminRepository;
 import com.synix.uwait_backend.repository.PaymentProofAuditRepository;
+import com.synix.uwait_backend.repository.PlatformSettingRepository;
 import com.synix.uwait_backend.repository.ShopRepository;
 import com.synix.uwait_backend.repository.UserRepository;
 import com.synix.uwait_backend.service.emailsend.EmailService;
@@ -32,11 +33,17 @@ public class ShopOnboardingServiceImpl implements ShopOnboardingService{
     static final long BANNER_MAX_BYTES = 1024 * 1024;
     static final long SHOP_PHOTO_MAX_BYTES = 5L * 1024 * 1024;
 
-    /** The platform's own UPI id that owners pay one rupee to; set app.onboarding.upi-id on the server to change it. */
+    public static final String KEY_ONBOARDING_UPI_ID = "onboarding.upi_id";
+    public static final String KEY_ONBOARDING_UPI_NAME = "onboarding.upi_name";
+
+    /** The platform's own UPI id that owners pay one rupee to; overridden by Admin Panel platform_settings when set. */
     @Value("${app.onboarding.upi-id:dharanpostmail-1@oksbi}")
     private String verifyUpiId;
     @Value("${app.onboarding.upi-name:thulasidharanp}")
     private String verifyUpiName;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private PlatformSettingRepository platformSettingRepository;
 
     private final AdminNotificationService adminNotificationService;
     private final AdminRepository adminRepo;
@@ -99,9 +106,13 @@ public class ShopOnboardingServiceImpl implements ShopOnboardingService{
         }
     }
 
+    private boolean hasLocationProof(Shop shop) {
+        return !blank(shop.getGpsLocation()) && !blank(shop.getShopPhotoPath());
+    }
+
     /** A verified shop must not be pushed back to review, and a suspended shop cannot submit anything. */
     private void requireNotLive(Shop shop) {
-        if (shop.getStatus() == ShopStatus.APPROVE) {
+        if (shop.getStatus() == ShopStatus.APPROVE && hasLocationProof(shop)) {
             throw new IllegalArgumentException("Your shop is already verified");
         }
         if (shop.getStatus() == ShopStatus.SUSPENSE) {
@@ -112,6 +123,9 @@ public class ShopOnboardingServiceImpl implements ShopOnboardingService{
     @Override
     public String nextStep(String ownerEmail) {
         Shop shop = shopRepository.findByOwner_Email(ownerEmail).orElse(null);
+        if (shop != null && shop.getStatus() == ShopStatus.APPROVE && hasLocationProof(shop)) {
+            return "done";
+        }
         if (shop == null || blank(shop.getShopName()) || blank(shop.getCategory()) || blank(shop.getWhatsappNumber())) {
             return "/onboarding/info";
         }
@@ -273,7 +287,8 @@ public class ShopOnboardingServiceImpl implements ShopOnboardingService{
         }
 
         shop.setGpsLocation(gps); // ⭐ SAVE STRING "lat,lng"
-        if (shop.getStatus() == ShopStatus.DRAFT) {
+        if (shop.getStatus() == ShopStatus.DRAFT
+                || (shop.getStatus() == ShopStatus.APPROVE && blank(shop.getUpiScreenshotPath()))) {
             shop.setStatus(ShopStatus.SUBMITTED_FOR_REVIEW);
         }
         shopRepository.save(shop);
@@ -283,11 +298,23 @@ public class ShopOnboardingServiceImpl implements ShopOnboardingService{
     @Override
     public String getUpiLink(String email) {
         Shop shop = getOrCreate(email);
-        return "upi://pay?pa=" + verifyUpiId +
-                "&pn=" + verifyUpiName +
+        String upiId = resolveSetting(KEY_ONBOARDING_UPI_ID, verifyUpiId);
+        String upiName = resolveSetting(KEY_ONBOARDING_UPI_NAME, verifyUpiName);
+        return "upi://pay?pa=" + upiId +
+                "&pn=" + upiName +
                 "&am=1" +
                 "&cu=INR" +
                 "&tn=VERIFY_SHOP_" + shop.getId();
+    }
+
+    private String resolveSetting(String key, String fallback) {
+        if (platformSettingRepository == null) {
+            return fallback;
+        }
+        return platformSettingRepository.findById(key)
+                .map(com.synix.uwait_backend.model.PlatformSetting::getSettingValue)
+                .filter(v -> v != null && !v.isBlank())
+                .orElse(fallback);
     }
 
     @Override

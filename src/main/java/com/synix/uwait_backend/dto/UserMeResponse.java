@@ -14,6 +14,7 @@ public class UserMeResponse {
     private String email;
     private String role;
     private boolean emailVerified;
+    private boolean onboarded;
     // 🔥 Multiple shops
     private List<ShopSummaryResponse> shops;
 

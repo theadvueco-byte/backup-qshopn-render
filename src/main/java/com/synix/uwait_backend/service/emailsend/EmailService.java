@@ -36,6 +36,9 @@ public class EmailService {
     @Value("${sendgrid.replyto.email}")
     private String replyToEmail;
 
+    @Value("${app.admin.email:theadvue@qshopn.com}")
+    private String adminEmail = "theadvue@qshopn.com";
+
     @Value("${sendgrid.otp.template-id}")
     private String templateId;
 
@@ -353,7 +356,7 @@ public class EmailService {
     ) throws IOException {
 
         Email from = new Email(fromEmail);
-        Email to = new Email("theadvue@qshopn.com"); // or use property
+        Email to = new Email(adminEmail);
 
         String subject = "New Contact Request";
 
@@ -380,7 +383,7 @@ public class EmailService {
                             "whatsappLink", whatsappLink
                     )
             );
-            emailNotificationService.sendHtmlMail("theadvue@qshopn.com", subject, html);
+            emailNotificationService.sendHtmlMail(adminEmail, subject, html);
             return;
         }
 

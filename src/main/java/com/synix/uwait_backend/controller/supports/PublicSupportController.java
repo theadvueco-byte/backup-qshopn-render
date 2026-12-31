@@ -2,12 +2,18 @@ package com.synix.uwait_backend.controller.supports;
 
 import com.synix.uwait_backend.dto.ContactRequest;
 import com.synix.uwait_backend.dto.SupportTicketRequest;
+import com.synix.uwait_backend.model.NotificationSourceType;
+import com.synix.uwait_backend.model.supports.ContactQuery;
 import com.synix.uwait_backend.model.supports.SupportTicket;
+import com.synix.uwait_backend.repository.ContactQueryRepository;
+import com.synix.uwait_backend.service.AdminNotificationService;
 import com.synix.uwait_backend.service.EmailNotificationService;
 import com.synix.uwait_backend.service.SupportTicketService;
 import com.synix.uwait_backend.service.emailsend.EmailService;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
@@ -25,6 +31,13 @@ public class PublicSupportController {
 
     //smtp email service
     private final EmailNotificationService emailNotificationService;
+    private final AdminNotificationService adminNotificationService;
+
+    @Autowired(required = false)
+    private ContactQueryRepository contactQueryRepo;
+
+    @Value("${app.admin.email:theadvue@qshopn.com}")
+    private String adminEmail = "theadvue@qshopn.com";
 
     @PostMapping
     public ResponseEntity<?> raise(@Valid @RequestBody SupportTicketRequest req,
@@ -68,16 +81,32 @@ public class PublicSupportController {
         }
 
         try {
-//            emailService.sendSimpleContactEmail(
-//                    request.getPhone(),
-//                    request.getMessage()
-//            );
-//
+            String msg = request.getMessage() == null || request.getMessage().isBlank()
+                    ? "(no message)"
+                    : request.getMessage().trim();
+
+            if (contactQueryRepo != null) {
+                contactQueryRepo.save(ContactQuery.builder()
+                        .phone(request.getPhone())
+                        .message(msg)
+                        .status("NEW")
+                        .createdAt(java.time.LocalDateTime.now(java.time.ZoneId.of("Asia/Kolkata")))
+                        .build());
+            }
+
             emailNotificationService.sendMail(
-                    "theadvue@qshopn.com",
-                    " Contact Request from " + request.getPhone(),
-                    request.getMessage() == null || request.getMessage().isBlank() ? "(no message)" : request.getMessage()
+                    adminEmail,
+                    "Contact Request from " + request.getPhone(),
+                    msg
             );
+
+            if (adminNotificationService != null) {
+                adminNotificationService.notifyAllAdmins(
+                        "New Landing Page Contact Request",
+                        "WhatsApp: " + request.getPhone() + " — " + msg,
+                        NotificationSourceType.SYSTEM
+                );
+            }
 
             return ResponseEntity.ok("Sent successfully");
 

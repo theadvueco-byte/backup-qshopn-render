@@ -115,14 +115,17 @@ public final class ShopInputRules {
         if (v.isEmpty()) {
             throw new IllegalArgumentException("Full address is required");
         }
-        if (v.length() < 5) {
-            throw new IllegalArgumentException("Please enter the full address (at least 5 characters)");
+        if (v.length() < 10) {
+            throw new IllegalArgumentException("Address must contain at least 10 characters");
         }
         if (v.length() > ADDRESS_MAX) {
             throw new IllegalArgumentException("Address must be at most " + ADDRESS_MAX + " characters");
         }
         if (v.indexOf('<') >= 0 || v.indexOf('>') >= 0) {
             throw new IllegalArgumentException("Address cannot contain < or >");
+        }
+        if (!v.matches("^[\\p{L}\\p{M}\\p{N}\\s,./#()-]+$")) {
+            throw new IllegalArgumentException("Address contains invalid characters");
         }
         return v;
     }

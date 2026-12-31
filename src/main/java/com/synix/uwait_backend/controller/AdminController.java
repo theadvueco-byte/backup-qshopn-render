@@ -8,8 +8,11 @@ import com.synix.uwait_backend.model.*;
 import com.synix.uwait_backend.model.subscription.Subscription;
 import com.synix.uwait_backend.repository.*;
 import com.synix.uwait_backend.service.*;
+import com.synix.uwait_backend.util.ShopInputRules;
 import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.*;
 
 import java.io.IOException;
@@ -35,6 +38,13 @@ public class AdminController {
     private final ProductRepository productRepository;
     private final CategoryRepository categoryRepository;
     private final UserRepository userRepository;
+    private final PlatformSettingRepository platformSettingRepository;
+
+    @Value("${app.onboarding.upi-id:dharanpostmail-1@oksbi}")
+    private String defaultOnboardingUpiId;
+
+    @Value("${app.onboarding.upi-name:thulasidharanp}")
+    private String defaultOnboardingUpiName;
 
     // Activate a shop
     @PostMapping("/shop/activate/{publicCode}")
@@ -522,6 +532,67 @@ public class AdminController {
     @GetMapping("/verifications/stats")
     public ResponseEntity<Map<String, Object>> getPaymentVerificationStats() {
         return ResponseEntity.ok(adminService.getPaymentVerificationStats());
+    }
+
+    @GetMapping("/onboarding-upi")
+    public ResponseEntity<Map<String, Object>> getOnboardingUpiSettings() {
+        PlatformSetting upiSetting = platformSettingRepository
+                .findById(ShopOnboardingServiceImpl.KEY_ONBOARDING_UPI_ID)
+                .orElse(null);
+        PlatformSetting nameSetting = platformSettingRepository
+                .findById(ShopOnboardingServiceImpl.KEY_ONBOARDING_UPI_NAME)
+                .orElse(null);
+
+        String upiId = (upiSetting != null && upiSetting.getSettingValue() != null && !upiSetting.getSettingValue().isBlank())
+                ? upiSetting.getSettingValue()
+                : defaultOnboardingUpiId;
+        String upiName = (nameSetting != null && nameSetting.getSettingValue() != null && !nameSetting.getSettingValue().isBlank())
+                ? nameSetting.getSettingValue()
+                : defaultOnboardingUpiName;
+
+        Map<String, Object> body = new LinkedHashMap<>();
+        body.put("upiId", upiId);
+        body.put("upiName", upiName);
+        body.put("updatedAt", upiSetting != null ? upiSetting.getUpdatedAt() : null);
+        body.put("updatedBy", upiSetting != null ? upiSetting.getUpdatedBy() : null);
+        return ResponseEntity.ok(body);
+    }
+
+    @PutMapping("/onboarding-upi")
+    public ResponseEntity<Map<String, Object>> updateOnboardingUpiSettings(
+            @RequestBody Map<String, String> payload,
+            Authentication auth
+    ) {
+        String rawUpiId = payload != null ? payload.get("upiId") : null;
+        String rawUpiName = payload != null ? payload.get("upiName") : null;
+
+        if (rawUpiId == null || rawUpiId.isBlank()) {
+            throw new IllegalArgumentException("UPI ID is required");
+        }
+        String cleanUpiId = ShopInputRules.upiId(rawUpiId);
+
+        String cleanUpiName = rawUpiName == null ? "" : rawUpiName.trim().replaceAll("\\s+", " ");
+        if (cleanUpiName.length() < 2 || cleanUpiName.length() > 100 || cleanUpiName.contains("<") || cleanUpiName.contains(">")) {
+            throw new IllegalArgumentException("Payee name must be 2 to 100 valid characters");
+        }
+
+        LocalDateTime now = LocalDateTime.now();
+        String adminEmail = auth != null ? auth.getName() : "admin";
+
+        platformSettingRepository.save(new PlatformSetting(
+                ShopOnboardingServiceImpl.KEY_ONBOARDING_UPI_ID, cleanUpiId, now, adminEmail
+        ));
+        platformSettingRepository.save(new PlatformSetting(
+                ShopOnboardingServiceImpl.KEY_ONBOARDING_UPI_NAME, cleanUpiName, now, adminEmail
+        ));
+
+        Map<String, Object> body = new LinkedHashMap<>();
+        body.put("message", "Onboarding UPI settings updated successfully");
+        body.put("upiId", cleanUpiId);
+        body.put("upiName", cleanUpiName);
+        body.put("updatedAt", now);
+        body.put("updatedBy", adminEmail);
+        return ResponseEntity.ok(body);
     }
 
 }
