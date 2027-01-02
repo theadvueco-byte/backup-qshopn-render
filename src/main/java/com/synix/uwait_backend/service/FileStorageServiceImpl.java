@@ -163,8 +163,8 @@ public class FileStorageServiceImpl implements FileStorageService {
             if (file == null || file.isEmpty()) {
                 throw new IllegalArgumentException("File is empty");
             }
-            if (file.getSize() > 5L * 1024 * 1024) {
-                throw new IllegalArgumentException("Product image must be 5 MB or smaller");
+            if (file.getSize() > 450L * 1024) {
+                throw new IllegalArgumentException("Product image must be 450 KB or smaller");
             }
 
             byte[] imageBytes = file.getBytes();

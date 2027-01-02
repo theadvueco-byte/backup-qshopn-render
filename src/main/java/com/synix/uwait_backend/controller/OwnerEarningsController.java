@@ -86,17 +86,9 @@ public class OwnerEarningsController {
 
     // 6. Orders Table
     @GetMapping("/orders")
-    public ResponseEntity<List<OwnerOrderSummaryResponse>> getOrders(Authentication auth) {
-        Shop shop = shopRepo.findByOwner_Email(auth.getName())
-                .orElseThrow(() -> new RuntimeException("Shop not found"));
-        String ownerEmail = auth.getName();
-        return ResponseEntity.ok(dashboardService.getOrders(ownerEmail));
-    }
-
-    @GetMapping("/orders/paged")
-    public ResponseEntity<Page<OwnerOrderSummaryResponse>> getOrdersPaged(
-            @RequestParam(defaultValue = "0") int page,
-            @RequestParam(defaultValue = "10") int size,
+    public ResponseEntity<?> getOrders(
+            @RequestParam(required = false) Integer page,
+            @RequestParam(required = false) Integer size,
             @RequestParam(required = false) OrderStatus status,
             @RequestParam(required = false) String search,
             Authentication auth
@@ -108,12 +100,17 @@ public class OwnerEarningsController {
         Shop shop = shopRepo.findByOwner_Email(auth.getName())
                 .orElseThrow(() -> new RuntimeException("Shop not found"));
 
-        int safePage = Math.max(0, page);
-        int safeSize = Math.min(Math.max(1, size), 100);
-        Pageable pageable = PageRequest.of(safePage, safeSize, Sort.by(Sort.Direction.DESC, "createdAt"));
-        String cleanSearch = (search != null && !search.isBlank()) ? search.trim() : null;
+        if (page != null || size != null) {
+            int safePage = Math.max(0, page != null ? page : 0);
+            int safeSize = Math.min(Math.max(1, size != null ? size : 10), 100);
+            Pageable pageable = PageRequest.of(safePage, safeSize, Sort.by(Sort.Direction.DESC, "createdAt"));
+            String cleanSearch = (search != null && !search.isBlank()) ? search.trim() : null;
 
-        return ResponseEntity.ok(orderRepo.findOwnerOrdersPaged(shop.getId(), status, cleanSearch, pageable));
+            return ResponseEntity.ok(orderRepo.findOwnerOrdersPaged(shop.getId(), status, cleanSearch, pageable));
+        }
+
+        String ownerEmail = auth.getName();
+        return ResponseEntity.ok(dashboardService.getOrders(ownerEmail));
     }
 
     // 7. Export CSV

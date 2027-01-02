@@ -5,6 +5,7 @@ import com.synix.uwait_backend.model.RequestStatus;
 import com.synix.uwait_backend.model.Shop;
 import com.synix.uwait_backend.model.subscription.SubscriptionPlan;
 import jakarta.persistence.LockModeType;
+import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Lock;
@@ -21,6 +22,8 @@ public interface SubscriptionRequestRepository extends JpaRepository<Subscriptio
     List<SubscriptionRequest> findByStatus(RequestStatus status);
 
     List<SubscriptionRequest> findByShop(Shop shop);
+
+    Page<SubscriptionRequest> findByShopOrderByRequestedAtDesc(Shop shop, Pageable pageable);
 
     Optional<SubscriptionRequest> findTopByShopOrderByRequestedAtDesc(Shop shop);
 

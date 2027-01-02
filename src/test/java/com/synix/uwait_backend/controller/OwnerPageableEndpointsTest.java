@@ -107,7 +107,11 @@ class OwnerPageableEndpointsTest {
         when(orderRepo.findOwnerOrdersPaged(eq(shopA.getId()), eq(OrderStatus.NEW), eq("Alice"), any(Pageable.class)))
                 .thenReturn(repoPage);
 
-        Page<OwnerOrderSummaryResponse> result = orderController.listPaged(-2, 500, OrderStatus.NEW, "  Alice  ", auth);
+        @SuppressWarnings("unchecked")
+        Page<OwnerOrderSummaryResponse> result = (Page<OwnerOrderSummaryResponse>) orderController
+                .list(-2, 500, OrderStatus.NEW, "  Alice  ", auth).getBody();
+
+        assertNotNull(result);
 
         assertEquals(1, result.getTotalElements());
         assertEquals("ORD-101", result.getContent().get(0).getOrderNumber());
@@ -122,9 +126,21 @@ class OwnerPageableEndpointsTest {
     @Test
     void ordersPagedRejectsUnauthenticatedCaller() {
         ResponseStatusException ex = assertThrows(ResponseStatusException.class,
-                () -> orderController.listPaged(0, 10, null, null, null));
+                () -> orderController.list(0, 10, null, null, null));
         assertEquals(HttpStatus.UNAUTHORIZED, ex.getStatusCode());
         verifyNoInteractions(orderRepo);
+    }
+
+    @Test
+    void ordersWithoutPageParamsReturnsList() {
+        when(auth.isAuthenticated()).thenReturn(true);
+        when(auth.getName()).thenReturn("shopA@qshopn.com");
+        when(shopRepo.findByOwner_Email("shopA@qshopn.com")).thenReturn(Optional.of(shopA));
+        when(orderRepo.findOwnerOrders(shopA.getId())).thenReturn(List.of());
+
+        Object body = orderController.list(null, null, null, null, auth).getBody();
+        assertTrue(body instanceof List);
+        verify(orderRepo).findOwnerOrders(shopA.getId());
     }
 
     @Test
@@ -145,7 +161,11 @@ class OwnerPageableEndpointsTest {
         when(productRepo.findOwnerProductsPaged(eq(shopA.getId()), eq(7L), eq("Mug"), any(Pageable.class)))
                 .thenReturn(new PageImpl<>(List.of(p)));
 
-        Page<ProductResponse> result = productController.listPaged(0, 0, 7L, " Mug ", auth);
+        @SuppressWarnings("unchecked")
+        Page<ProductResponse> result = (Page<ProductResponse>) productController
+                .list(0, 0, 7L, " Mug ", auth).getBody();
+
+        assertNotNull(result);
 
         assertEquals(1, result.getTotalElements());
         assertEquals("Test Mug", result.getContent().get(0).getName());
@@ -171,7 +191,11 @@ class OwnerPageableEndpointsTest {
         when(categoryRepo.findOwnerCategoriesPaged(eq(shopA.getId()), eq("Bev"), any(Pageable.class)))
                 .thenReturn(new PageImpl<>(List.of(c)));
 
-        Page<Category> result = categoryController.listPaged(1, 20, " Bev ", auth);
+        @SuppressWarnings("unchecked")
+        Page<Category> result = (Page<Category>) categoryController
+                .list(1, 20, " Bev ", auth).getBody();
+
+        assertNotNull(result);
 
         assertEquals(1, result.getTotalElements());
         assertEquals("Beverages", result.getContent().get(0).getName());
@@ -193,10 +217,10 @@ class OwnerPageableEndpointsTest {
         when(orderRepo.findOwnerOrdersPaged(eq(shopA.getId()), isNull(), isNull(), any(Pageable.class)))
                 .thenReturn(Page.empty());
 
-        ResponseEntity<Page<OwnerOrderSummaryResponse>> response = earningsController.getOrdersPaged(0, 10, null, "   ", auth);
+        ResponseEntity<?> response = earningsController.getOrders(0, 10, null, "   ", auth);
 
         assertEquals(HttpStatus.OK, response.getStatusCode());
-        assertNotNull(response.getBody());
+        assertTrue(response.getBody() instanceof Page);
         verify(orderRepo).findOwnerOrdersPaged(eq(shopA.getId()), isNull(), isNull(), any(Pageable.class));
         verify(orderRepo, never()).findOwnerOrdersPaged(eq(shopB.getId()), any(), any(), any());
     }

@@ -21,7 +21,9 @@ import lombok.extern.slf4j.Slf4j;
 import org.json.JSONObject;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Pageable;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 
@@ -961,15 +963,28 @@ public class SubscriptionServiceImpl implements SubscriptionService{
                 subscriptionRequestRepo.findByShopOrderByRequestedAtDesc(shop);
 
         return requests.stream()
-                .map(r -> new BillingHistoryResponse(
-                        generateInvoiceNo(r),
-                        r.getRequestedAt(),
-                        r.getRequestedPlan().name(),
-                        r.getAmount(),
-                        r.getPaymentMethod() != null ? r.getPaymentMethod() : "RAZORPAY",
-                        r.getStatus()
-                ))
+                .map(this::toBillingHistoryResponse)
                 .toList();
+    }
+
+    @Override
+    public Page<BillingHistoryResponse> getBillingHistoryPaged(String ownerEmail, Pageable pageable) {
+        Shop shop = shopRepo.findByOwner_Email(ownerEmail)
+                .orElseThrow(() -> new RuntimeException("Shop not found"));
+
+        return subscriptionRequestRepo.findByShopOrderByRequestedAtDesc(shop, pageable)
+                .map(this::toBillingHistoryResponse);
+    }
+
+    private BillingHistoryResponse toBillingHistoryResponse(SubscriptionRequest r) {
+        return new BillingHistoryResponse(
+                generateInvoiceNo(r),
+                r.getRequestedAt(),
+                r.getRequestedPlan().name(),
+                r.getAmount(),
+                r.getPaymentMethod() != null ? r.getPaymentMethod() : "RAZORPAY",
+                r.getStatus()
+        );
     }
 
 

@@ -87,21 +87,9 @@ public class CategoryController {
 
 
     @GetMapping
-    public List<Category> list(Authentication auth) {
-        Shop shop = shopRepo.findByOwner_Email(auth.getName()).orElseThrow();
-        List<Category> list = categoryRepo.findByShopId(shop.getId());
-        list.forEach(c -> {
-            if (c.getCreatedAt() == null) {
-                c.setCreatedAt(java.time.LocalDateTime.now(java.time.ZoneId.of("Asia/Kolkata")));
-            }
-        });
-        return list;
-    }
-
-    @GetMapping("/paged")
-    public Page<Category> listPaged(
-            @RequestParam(defaultValue = "0") int page,
-            @RequestParam(defaultValue = "10") int size,
+    public ResponseEntity<?> list(
+            @RequestParam(required = false) Integer page,
+            @RequestParam(required = false) Integer size,
             @RequestParam(required = false) String search,
             Authentication auth
     ) {
@@ -110,18 +98,31 @@ public class CategoryController {
         }
 
         Shop shop = shopRepo.findByOwner_Email(auth.getName()).orElseThrow();
-        int safePage = Math.max(0, page);
-        int safeSize = Math.min(Math.max(1, size), 100);
-        Pageable pageable = PageRequest.of(safePage, safeSize, Sort.by(Sort.Direction.DESC, "id"));
-        String cleanSearch = (search != null && !search.isBlank()) ? search.trim() : null;
 
-        return categoryRepo.findOwnerCategoriesPaged(shop.getId(), cleanSearch, pageable)
-                .map(c -> {
-                    if (c.getCreatedAt() == null) {
-                        c.setCreatedAt(java.time.LocalDateTime.now(java.time.ZoneId.of("Asia/Kolkata")));
-                    }
-                    return c;
-                });
+        if (page != null || size != null) {
+            int safePage = Math.max(0, page != null ? page : 0);
+            int safeSize = Math.min(Math.max(1, size != null ? size : 10), 100);
+            Pageable pageable = PageRequest.of(safePage, safeSize, Sort.by(Sort.Direction.DESC, "id"));
+            String cleanSearch = (search != null && !search.isBlank()) ? search.trim() : null;
+
+            return ResponseEntity.ok(
+                    categoryRepo.findOwnerCategoriesPaged(shop.getId(), cleanSearch, pageable)
+                            .map(c -> {
+                                if (c.getCreatedAt() == null) {
+                                    c.setCreatedAt(java.time.LocalDateTime.now(java.time.ZoneId.of("Asia/Kolkata")));
+                                }
+                                return c;
+                            })
+            );
+        }
+
+        List<Category> list = categoryRepo.findByShopId(shop.getId());
+        list.forEach(c -> {
+            if (c.getCreatedAt() == null) {
+                c.setCreatedAt(java.time.LocalDateTime.now(java.time.ZoneId.of("Asia/Kolkata")));
+            }
+        });
+        return ResponseEntity.ok(list);
     }
 
     @DeleteMapping("/{id}")

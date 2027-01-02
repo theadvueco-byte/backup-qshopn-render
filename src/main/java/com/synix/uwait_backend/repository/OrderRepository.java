@@ -100,9 +100,9 @@ WHERE o.shop.id = :shopId
   AND (:status IS NULL OR o.status = :status)
   AND (
     :search IS NULL
-    OR LOWER(o.customerName) LIKE LOWER(CONCAT('%', :search, '%'))
-    OR LOWER(COALESCE(o.orderNumber, '')) LIKE LOWER(CONCAT('%', :search, '%'))
-    OR CAST(o.id AS string) LIKE CONCAT('%', :search, '%')
+    OR LOWER(o.customerName) LIKE LOWER(CONCAT('%', CAST(:search AS string), '%'))
+    OR LOWER(COALESCE(o.orderNumber, '')) LIKE LOWER(CONCAT('%', CAST(:search AS string), '%'))
+    OR CAST(o.id AS string) LIKE CONCAT('%', CAST(:search AS string), '%')
   )
 ORDER BY o.createdAt DESC
 """)

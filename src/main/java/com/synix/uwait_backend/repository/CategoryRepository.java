@@ -17,7 +17,7 @@ public interface CategoryRepository extends JpaRepository<Category, Long> {
     @Query("""
 SELECT c FROM Category c
 WHERE c.shop.id = :shopId
-  AND (:search IS NULL OR LOWER(c.name) LIKE LOWER(CONCAT('%', :search, '%')))
+  AND (:search IS NULL OR LOWER(c.name) LIKE LOWER(CONCAT('%', CAST(:search AS string), '%')))
 """)
     Page<Category> findOwnerCategoriesPaged(
             @Param("shopId") UUID shopId,

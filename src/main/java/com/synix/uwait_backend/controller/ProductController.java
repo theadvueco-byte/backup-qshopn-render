@@ -201,24 +201,9 @@ public class ProductController {
 
     /* ---------- LIST ---------- */
     @GetMapping
-    public List<ProductResponse> list(Authentication auth) {
-        // 1️⃣ Get the shop of the logged-in owner
-        Shop shop = shopRepo.findByOwner_Email(auth.getName())
-                .orElseThrow(() -> new RuntimeException("Shop not found"));
-
-        // 2️⃣ Fetch all products for this shop
-        List<Product> products = productRepo.findByShopIdAndActiveTrue(shop.getId());
-
-        // 3️⃣ Convert to ProductResponse DTOs (includes category info)
-        return products.stream()
-                .map(product -> ProductResponse.from(product, shop))
-                .toList();
-    }
-
-    @GetMapping("/paged")
-    public Page<ProductResponse> listPaged(
-            @RequestParam(defaultValue = "0") int page,
-            @RequestParam(defaultValue = "10") int size,
+    public ResponseEntity<?> list(
+            @RequestParam(required = false) Integer page,
+            @RequestParam(required = false) Integer size,
             @RequestParam(required = false) Long categoryId,
             @RequestParam(required = false) String search,
             Authentication auth
@@ -227,16 +212,31 @@ public class ProductController {
             throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Authentication required");
         }
 
+        // 1️⃣ Get the shop of the logged-in owner
         Shop shop = shopRepo.findByOwner_Email(auth.getName())
                 .orElseThrow(() -> new RuntimeException("Shop not found"));
 
-        int safePage = Math.max(0, page);
-        int safeSize = Math.min(Math.max(1, size), 100);
-        Pageable pageable = PageRequest.of(safePage, safeSize, Sort.by(Sort.Direction.DESC, "id"));
-        String cleanSearch = (search != null && !search.isBlank()) ? search.trim() : null;
+        if (page != null || size != null) {
+            int safePage = Math.max(0, page != null ? page : 0);
+            int safeSize = Math.min(Math.max(1, size != null ? size : 10), 100);
+            Pageable pageable = PageRequest.of(safePage, safeSize, Sort.by(Sort.Direction.DESC, "id"));
+            String cleanSearch = (search != null && !search.isBlank()) ? search.trim() : null;
 
-        return productRepo.findOwnerProductsPaged(shop.getId(), categoryId, cleanSearch, pageable)
-                .map(product -> ProductResponse.from(product, shop));
+            return ResponseEntity.ok(
+                    productRepo.findOwnerProductsPaged(shop.getId(), categoryId, cleanSearch, pageable)
+                            .map(product -> ProductResponse.from(product, shop))
+            );
+        }
+
+        // 2️⃣ Fetch all products for this shop
+        List<Product> products = productRepo.findByShopIdAndActiveTrue(shop.getId());
+
+        // 3️⃣ Convert to ProductResponse DTOs (includes category info)
+        return ResponseEntity.ok(
+                products.stream()
+                        .map(product -> ProductResponse.from(product, shop))
+                        .toList()
+        );
     }
 
 

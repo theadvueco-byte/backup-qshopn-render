@@ -24,6 +24,8 @@ import com.synix.uwait_backend.service.PromoCodeService;
 import com.synix.uwait_backend.service.ShopOnboardingService;
 import com.synix.uwait_backend.service.SubscriptionService;
 import lombok.RequiredArgsConstructor;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Pageable;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
@@ -455,11 +457,19 @@ public class OwnerController {
     }
 
     @GetMapping("/billing-history")
-    public List<BillingHistoryResponse> billingHistory(
+    public ResponseEntity<?> billingHistory(
+            @RequestParam(required = false) Integer page,
+            @RequestParam(required = false) Integer size,
             Authentication authentication
     ) {
         String ownerEmail = authentication.getName();
-        return subscriptionService.getBillingHistory(ownerEmail);
+        if (page != null || size != null) {
+            int safePage = Math.max(0, page != null ? page : 0);
+            int safeSize = Math.min(Math.max(1, size != null ? size : 5), 100);
+            Pageable pageable = PageRequest.of(safePage, safeSize);
+            return ResponseEntity.ok(subscriptionService.getBillingHistoryPaged(ownerEmail, pageable));
+        }
+        return ResponseEntity.ok(subscriptionService.getBillingHistory(ownerEmail));
     }
 
 //    @DeleteMapping

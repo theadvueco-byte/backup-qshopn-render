@@ -6,6 +6,8 @@ import com.synix.uwait_backend.dto.BillingHistoryResponse;
 import com.synix.uwait_backend.dto.PaymentResponse;
 import com.synix.uwait_backend.model.*;
 import com.synix.uwait_backend.model.subscription.SubscriptionPlan;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
 
 import java.io.IOException;
 import java.util.List;
@@ -64,5 +66,7 @@ public interface SubscriptionService {
    void handleTrialReminders() throws IOException;
 
    List<BillingHistoryResponse> getBillingHistory(String ownerEmail);
+
+   Page<BillingHistoryResponse> getBillingHistoryPaged(String ownerEmail, Pageable pageable);
 
 }

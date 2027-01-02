@@ -46,7 +46,7 @@ SELECT p FROM Product p
 WHERE p.shop.id = :shopId
   AND p.active = true
   AND (:categoryId IS NULL OR p.category.id = :categoryId)
-  AND (:search IS NULL OR LOWER(p.name) LIKE LOWER(CONCAT('%', :search, '%')))
+  AND (:search IS NULL OR LOWER(p.name) LIKE LOWER(CONCAT('%', CAST(:search AS string), '%')))
 """)
     Page<Product> findOwnerProductsPaged(
             @Param("shopId") UUID shopId,
