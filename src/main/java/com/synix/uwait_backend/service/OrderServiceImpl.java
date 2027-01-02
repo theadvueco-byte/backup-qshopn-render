@@ -463,16 +463,19 @@ public class OrderServiceImpl implements OrderService{
 
         List<OrderItem> orderItems = new ArrayList<>();
 
-        Map<Long, Integer> mergedQuantities = new java.util.LinkedHashMap<>();
+        // the same product in two sizes is two lines: lines are joined by product AND variant
+        record OrderLineKey(Long productId, Long variantId) {}
+        Map<OrderLineKey, Integer> mergedQuantities = new java.util.LinkedHashMap<>();
         for (CreateOrderItemRequest dto : request.getItems()) {
             if (dto.getProductId() == null || dto.getQuantity() <= 0) {
                 throw new RuntimeException("Invalid order item quantity");
             }
-            mergedQuantities.merge(dto.getProductId(), dto.getQuantity(), Integer::sum);
+            mergedQuantities.merge(new OrderLineKey(dto.getProductId(), dto.getVariantId()), dto.getQuantity(), Integer::sum);
         }
 
-        for (Map.Entry<Long, Integer> entry : mergedQuantities.entrySet()) {
-            Long productId = entry.getKey();
+        for (Map.Entry<OrderLineKey, Integer> entry : mergedQuantities.entrySet()) {
+            Long productId = entry.getKey().productId();
+            Long variantId = entry.getKey().variantId();
             int qty = entry.getValue();
 
             Product product = productRepo.findByIdForUpdate(productId)
@@ -495,16 +498,35 @@ public class OrderServiceImpl implements OrderService{
 
 
 
-            if (product.getStock() < qty) {
-                throw new RuntimeException("Insufficient stock for " + product.getName());
+            // a product with variants (sizes, colours...) is bought by variant, with that variant's own stock and price
+            ProductVariant variant = null;
+            if (product.hasVariants()) {
+                if (variantId == null) {
+                    throw new RuntimeException("Please choose " + optionNamesOf(product) + " for " + product.getName());
+                }
+                variant = product.activeVariants().stream()
+                        .filter(v -> variantId.equals(v.getId()))
+                        .findFirst()
+                        .orElseThrow(() -> new RuntimeException("This option is no longer available for " + product.getName()));
+                int variantStock = variant.getStock() == null ? 0 : variant.getStock();
+                if (variantStock < qty) {
+                    throw new RuntimeException("Insufficient stock for " + product.getName() + " (" + variant.getLabel() + ")");
+                }
+                variant.setStock(variantStock - qty);
+                product.recalculateStockFromVariants();
+            } else {
+                if (product.getStock() < qty) {
+                    throw new RuntimeException("Insufficient stock for " + product.getName());
+                }
+                // Deduct stock
+                product.setStock(product.getStock() - qty);
             }
-
-            // Deduct stock
-            product.setStock(product.getStock() - qty);
             productRepo.save(product);
 
             // ✅ Unit price
-            BigDecimal unitPrice = product.getSellingPrice();
+            BigDecimal unitPrice = variant != null && variant.getSellingPrice() != null
+                    ? variant.getSellingPrice()
+                    : product.getSellingPrice();
 
             if (unitPrice == null) {
                 throw new RuntimeException(
@@ -542,6 +564,10 @@ public class OrderServiceImpl implements OrderService{
             OrderItem item = new OrderItem();
             item.setUnitPrice(unitPrice);
             item.setProduct(product);
+            if (variant != null) {
+                item.setVariantId(variant.getId());
+                item.setVariantLabel(variant.getLabel());
+            }
             item.setQuantity(qty);
             item.setTotalPrice(productTotal); // product-only total
             item.setOrder(order);
@@ -876,7 +902,7 @@ public class OrderServiceImpl implements OrderService{
 
         List<OrderItemResponse> items = order.getItems().stream().map(i -> { OrderItemResponse r = new OrderItemResponse(
                 i.getProduct().getId(),
-                i.getProduct().getName(),
+                i.getProductName(),
                 i.getUnitPrice(),
                 i.getQuantity(),
                 i.getTotalPrice()
@@ -1557,6 +1583,13 @@ public class OrderServiceImpl implements OrderService{
                 .collect(Collectors.toList());
     }
 
+    /** "a Colour and Size" style text for the message asking the customer to pick a variant. */
+    private static String optionNamesOf(Product product) {
+        String first = product.getOption1Name() == null || product.getOption1Name().isBlank() ? "an option" : product.getOption1Name();
+        String second = product.getOption2Name();
+        return second == null || second.isBlank() ? first : first + " and " + second;
+    }
+
     private List<Map<String, Object>> itemViews(Order order) {
         List<Map<String, Object>> out = new ArrayList<>();
         if (order.getItems() != null) {
@@ -1564,6 +1597,7 @@ public class OrderServiceImpl implements OrderService{
                 Map<String, Object> m = new LinkedHashMap<>();
                 m.put("itemId", i.getId());
                 m.put("productName", i.getProductName());
+                m.put("variantLabel", i.getVariantLabel());
                 m.put("unitPrice", i.getUnitPrice());
                 m.put("quantity", i.getQuantity());
                 out.add(m);

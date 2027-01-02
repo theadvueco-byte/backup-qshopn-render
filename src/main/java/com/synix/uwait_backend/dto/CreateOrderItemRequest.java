@@ -9,6 +9,8 @@ import java.math.BigDecimal;
 @Setter
 public class CreateOrderItemRequest {
     private Long productId;
+    /** The chosen variant (size, colour...). Required when the product has variants. */
+    private Long variantId;
     private String productName;
     private BigDecimal price;
     private int quantity;

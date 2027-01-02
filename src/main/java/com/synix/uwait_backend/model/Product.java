@@ -77,6 +77,37 @@ public class Product {
     @Column(length = 300)
     private String warrantyInfo;
 
+    /* ================= OPTIONAL DETAILS (brand, origin, options) ================= */
+    @Column(length = 80)
+    private String brand;
+
+    @Column(length = 60)
+    private String countryOfOrigin;
+
+    /** Manufacturer, packer or importer name and address (an Indian listing rule). */
+    @Column(length = 300)
+    private String manufacturer;
+
+    /** Names of the variant options, for example "Colour" and "Size". Empty when the product has no variants. */
+    @Column(length = 40)
+    private String option1Name;
+
+    @Column(length = 40)
+    private String option2Name;
+
+    // BatchSize: a shop page with many products loads these for 50 products at a time, not one query per product
+    @JsonIgnore
+    @OneToMany(mappedBy = "product", cascade = CascadeType.ALL)
+    @OrderBy("sortOrder ASC, id ASC")
+    @org.hibernate.annotations.BatchSize(size = 50)
+    private List<ProductVariant> variants = new ArrayList<>();
+
+    @JsonIgnore
+    @OneToMany(mappedBy = "product", cascade = CascadeType.ALL, orphanRemoval = true)
+    @OrderBy("sortOrder ASC, id ASC")
+    @org.hibernate.annotations.BatchSize(size = 50)
+    private List<ProductSpecification> specifications = new ArrayList<>();
+
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "category_id")
     @JsonBackReference
@@ -94,6 +125,27 @@ public class Product {
     @PrePersist
     protected void onCreate() {
         this.createdAt = LocalDateTime.now();
+    }
+
+    /** The variants that can be bought right now. */
+    @Transient
+    public List<ProductVariant> activeVariants() {
+        if (variants == null) return List.of();
+        return variants.stream().filter(ProductVariant::isActive).toList();
+    }
+
+    /** True when the customer must pick a variant (for example a size) before ordering. */
+    @Transient
+    public boolean hasVariants() {
+        return !activeVariants().isEmpty();
+    }
+
+    /** With variants the product stock is the sum of their stocks, so the totals and alerts keep working. */
+    public void recalculateStockFromVariants() {
+        List<ProductVariant> active = activeVariants();
+        if (!active.isEmpty()) {
+            this.stock = active.stream().mapToInt(v -> v.getStock() == null ? 0 : v.getStock()).sum();
+        }
     }
 
     @Transient

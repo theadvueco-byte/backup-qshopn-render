@@ -47,9 +47,20 @@ public class OrderItem {
     @Transient
     private Long productId;
 
+    /** The variant that was bought, and its label at that time (for example "Olive / M"). Empty for a plain product. */
+    @Column(name = "variant_id")
+    private Long variantId;
+
+    @Column(name = "variant_label", length = 130)
+    private String variantLabel;
+
     // Optional helpers (DO NOT persist)
+    /** The product name, with the chosen variant in brackets, so emails, invoices and lists all show it. */
     public String getProductName() {
-        return product != null ? product.getName() : null;
+        if (product == null) return null;
+        return variantLabel != null && !variantLabel.isBlank()
+                ? product.getName() + " (" + variantLabel + ")"
+                : product.getName();
     }
 
 

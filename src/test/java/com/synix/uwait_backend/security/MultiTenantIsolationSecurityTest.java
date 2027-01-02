@@ -154,7 +154,7 @@ class MultiTenantIsolationSecurityTest {
         ResponseStatusException ex = assertThrows(ResponseStatusException.class,
                 () -> controller.addProduct(
                         "Mug", "Desc", new BigDecimal("100"), null, new BigDecimal("90"),
-                        BigDecimal.ZERO, 5, 77L, false, null, null, null, null, authA
+                        BigDecimal.ZERO, 5, 77L, false, null, null, null, null, null, null, null, null, null, null, null, authA
                 ));
         assertEquals(HttpStatus.FORBIDDEN, ex.getStatusCode());
         verify(productRepo, never()).save(any());
