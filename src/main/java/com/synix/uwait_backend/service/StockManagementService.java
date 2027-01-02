@@ -4,6 +4,7 @@ import com.synix.uwait_backend.config.DateTimeProvider;
 import com.synix.uwait_backend.model.Order;
 import com.synix.uwait_backend.model.OrderItem;
 import com.synix.uwait_backend.model.Product;
+import com.synix.uwait_backend.model.ProductVariant;
 import com.synix.uwait_backend.model.Shop;
 import com.synix.uwait_backend.model.StockHistory;
 import com.synix.uwait_backend.repository.ProductRepository;
@@ -36,7 +37,7 @@ public class StockManagementService {
             }
             Product product = productRepo.findById(item.getProduct().getId())
                     .orElseThrow(() -> new RuntimeException("Product not found during stock restore"));
-            product.setStock(product.getStock() + item.getQuantity());
+            putBack(product, item.getVariantId(), item.getQuantity());
             productRepo.save(product);
         }
         if (order.getShop() != null) {
@@ -57,12 +58,30 @@ public class StockManagementService {
             }
             Product product = productRepo.findById(item.getProduct().getId())
                     .orElseThrow(() -> new RuntimeException("Product not found during stock restore"));
-            product.setStock(product.getStock() + line.getValue());
+            putBack(product, item.getVariantId(), line.getValue());
             productRepo.save(product);
         }
         if (shop != null) {
             recordDailyStockSnapshot(shop);
         }
+    }
+
+    /**
+     * Puts a quantity back: on the variant that was sold when there is one (then the product total is worked out
+     * again from its variants), otherwise on the product itself.
+     */
+    private void putBack(Product product, Long variantId, Integer quantity) {
+        int qty = quantity == null ? 0 : quantity;
+        if (variantId != null && product.getVariants() != null) {
+            for (ProductVariant v : product.getVariants()) {
+                if (variantId.equals(v.getId())) {
+                    v.setStock((v.getStock() == null ? 0 : v.getStock()) + qty);
+                    product.recalculateStockFromVariants();
+                    return;
+                }
+            }
+        }
+        product.setStock(product.getStock() + qty);
     }
 
     @Transactional

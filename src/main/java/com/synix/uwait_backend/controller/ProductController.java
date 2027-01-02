@@ -11,6 +11,7 @@ import com.synix.uwait_backend.model.subscription.SubscriptionFeature;
 import com.synix.uwait_backend.model.subscription.SubscriptionPlan;
 import com.synix.uwait_backend.repository.*;
 import com.synix.uwait_backend.service.FeatureGuardService;
+import com.synix.uwait_backend.service.ProductDetailsService;
 import com.synix.uwait_backend.service.FileStorageService;
 import com.synix.uwait_backend.service.MoneyCalculationService;
 import com.synix.uwait_backend.service.SubscriptionGuardService;
@@ -48,6 +49,7 @@ public class ProductController {
     private final OrderItemRepository orderItemRepository;
     private final FileStorageService fileStorageService;
     private final FeatureGuardService featureGuard;
+    private final ProductDetailsService productDetails = new ProductDetailsService();
 
 
     private static final BigDecimal MAX_PRODUCT_PRICE = new BigDecimal("99999999");
@@ -99,6 +101,13 @@ public class ProductController {
             @RequestParam(required = false) String deliveryDetails,
             @RequestParam(required = false) String highlights,
             @RequestParam(required = false) String warrantyInfo,
+            @RequestParam(required = false) String brand,
+            @RequestParam(required = false) String countryOfOrigin,
+            @RequestParam(required = false) String manufacturer,
+            @RequestParam(required = false) String option1Name,
+            @RequestParam(required = false) String option2Name,
+            @RequestParam(required = false) String variantsJson,
+            @RequestParam(required = false) String specsJson,
             @RequestParam(required = false) MultipartFile[] images,
             Authentication auth
     ) throws IOException {
@@ -146,6 +155,9 @@ public class ProductController {
         p.setHighlights(highlights);
         p.setWarrantyInfo(warrantyInfo);
         p.setActive(true);
+        productDetails.applyBasics(p, brand, countryOfOrigin, manufacturer);
+        productDetails.applySpecifications(p, specsJson);
+        productDetails.applyVariants(p, option1Name, option2Name, variantsJson, images == null ? 0 : images.length);
 
 
         // 5️⃣ PLAN RULES: Enable payment methods based on plan
@@ -258,6 +270,13 @@ public class ProductController {
             @RequestParam(required = false) String warrantyInfo,
             @RequestParam(required = false) Boolean allowUpi,
             @RequestParam(required = false) Boolean allowCod,
+            @RequestParam(required = false) String brand,
+            @RequestParam(required = false) String countryOfOrigin,
+            @RequestParam(required = false) String manufacturer,
+            @RequestParam(required = false) String option1Name,
+            @RequestParam(required = false) String option2Name,
+            @RequestParam(required = false) String variantsJson,
+            @RequestParam(required = false) String specsJson,
 
             // 🔥 Option 2 fields
             @RequestParam(required = false) Integer replaceIndex,
@@ -291,6 +310,9 @@ public class ProductController {
         p.setDeliveryDetails(deliveryDetails);
         p.setHighlights(highlights);
         p.setWarrantyInfo(warrantyInfo);
+        productDetails.applyBasics(p, brand, countryOfOrigin, manufacturer);
+        productDetails.applySpecifications(p, specsJson);
+        productDetails.applyVariants(p, option1Name, option2Name, variantsJson, p.getImages().size());
 
         SubscriptionPlan plan = sub.getPlan();
 

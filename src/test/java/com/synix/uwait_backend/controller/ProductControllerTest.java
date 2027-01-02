@@ -1,7 +1,11 @@
 package com.synix.uwait_backend.controller;
 
 import com.synix.uwait_backend.config.PlanConfig;
+import com.synix.uwait_backend.dto.ProductResponse;
+import com.synix.uwait_backend.model.Category;
 import com.synix.uwait_backend.model.Product;
+import com.synix.uwait_backend.model.subscription.Subscription;
+import com.synix.uwait_backend.model.subscription.SubscriptionPlan;
 import com.synix.uwait_backend.model.Shop;
 import com.synix.uwait_backend.repository.*;
 import com.synix.uwait_backend.service.FeatureGuardService;
@@ -15,6 +19,7 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.Authentication;
 
+import java.math.BigDecimal;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
@@ -46,6 +51,82 @@ class ProductControllerTest {
                 fileStorageService, featureGuard
         );
         when(auth.getName()).thenReturn("owner@qshopn.com");
+    }
+
+    private Shop shopWithPlan() {
+        Shop shop = new Shop();
+        shop.setId(UUID.randomUUID());
+        shop.setPublicCode("VAR01");
+        Subscription sub = new Subscription();
+        sub.setPlan(SubscriptionPlan.GROWTH);
+        shop.setSubscription(sub);
+        when(shopRepo.findByOwner_Email("owner@qshopn.com")).thenReturn(Optional.of(shop));
+        Category category = new Category();
+        category.setId(5L);
+        category.setShop(shop);
+        when(categoryRepo.findById(5L)).thenReturn(Optional.of(category));
+        lenient().when(productRepo.save(any(Product.class))).thenAnswer(inv -> inv.getArgument(0));
+        return shop;
+    }
+
+    private ResponseEntity<?> add(String brand, String variantsJson, String specsJson) throws java.io.IOException {
+        return controller.addProduct(
+                "Linen Shirt", "desc", new BigDecimal("999"), null, new BigDecimal("799"), null, 0, 5L, false,
+                null, null, null, brand, "India", "Lenin Clothing, Chennai", "Colour", "Size", variantsJson, specsJson, null, auth);
+    }
+
+    @Test
+    void addProductSavesTheDetailsAndVariantsAndReturnsThem() throws Exception {
+        shopWithPlan();
+        ResponseEntity<?> response = add("LENIN",
+                "[{\"option1\":\"Olive\",\"option2\":\"M\",\"stock\":3},{\"option1\":\"Olive\",\"option2\":\"L\",\"stock\":10,\"sellingPrice\":849}]",
+                "[{\"name\":\"Fabric\",\"value\":\"Linen blend\"}]");
+
+        assertEquals(200, response.getStatusCode().value());
+        ProductResponse body = (ProductResponse) response.getBody();
+        assertNotNull(body);
+        assertEquals("LENIN", body.getBrand());
+        assertEquals("India", body.getCountryOfOrigin());
+        assertEquals("Lenin Clothing, Chennai", body.getManufacturer());
+        assertEquals("Colour", body.getOption1Name());
+        assertEquals("Size", body.getOption2Name());
+        assertEquals(13, body.getStock());
+        assertTrue(body.isInStock());
+        assertEquals(2, body.getVariants().size());
+        assertEquals("Olive / M", body.getVariants().get(0).getLabel());
+        // no own price: the variant uses the product's price; an own price is kept
+        assertEquals(new BigDecimal("799"), body.getVariants().get(0).getSellingPrice());
+        assertEquals(new BigDecimal("849"), body.getVariants().get(1).getSellingPrice());
+        // the owner's form gets only the prices the owner typed, so saving does not turn the product price into an own price
+        assertNull(body.getVariants().get(0).getOwnSellingPrice());
+        assertEquals(new BigDecimal("849"), body.getVariants().get(1).getOwnSellingPrice());
+        assertEquals(1, body.getSpecifications().size());
+        assertEquals("Fabric", body.getSpecifications().get(0).getName());
+    }
+
+    @Test
+    void addProductWithoutTheNewFieldsStillWorksAsBefore() throws Exception {
+        shopWithPlan();
+        ResponseEntity<?> response = controller.addProduct(
+                "Mug", "desc", new BigDecimal("150"), null, new BigDecimal("150"), null, 7, 5L, false,
+                null, null, null, null, null, null, null, null, null, null, null, auth);
+
+        ProductResponse body = (ProductResponse) response.getBody();
+        assertNotNull(body);
+        assertEquals(7, body.getStock());
+        assertTrue(body.getVariants().isEmpty());
+        assertTrue(body.getSpecifications().isEmpty());
+        assertNull(body.getBrand());
+        assertNull(body.getOption1Name());
+    }
+
+    @Test
+    void addProductRejectsBadVariantsBeforeAnythingIsSaved() throws Exception {
+        shopWithPlan();
+        IllegalArgumentException ex = assertThrows(IllegalArgumentException.class, () -> add("LENIN",
+                "[{\"option1\":\"Olive\",\"option2\":\"M\",\"stock\":-2}]", null));
+        assertTrue(ex.getMessage().contains("negative"));
+        verify(productRepo, never()).save(any());
     }
 
     @Test
